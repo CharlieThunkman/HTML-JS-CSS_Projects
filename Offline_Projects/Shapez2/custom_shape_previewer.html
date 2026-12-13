@@ -6,8 +6,23 @@
 <style>
 	body { font-family: sans-serif; background: #181a20; color: #eee; display: flex; flex-direction: column; align-items: center; padding: 20px; margin: 0; overflow-x: hidden }
 	input[type="text"] { width: 640px; max-width: 95vw; padding: 10px; font-family: monospace; font-size: 16px; background: #252830; color: #fff; border: 1px solid #444; border-radius: 4px; }
-	.controls { margin: 12px 0; display: flex; gap: 20px; align-items: center; font-size: 14px; }
+	.controls { margin: 12px 0; display: flex; gap: 20px; align-items: center; font-size: 14px; flex-wrap: wrap; justify-content: center; }
 	#status { font-family: monospace; color: #8b949e; margin-top: 8px; font-size: 13px; }
+
+	/* Mods Bar */
+	.mods-panel { width: 640px; max-width: 95vw; background: #22252d; border: 1px solid #343946; border-radius: 8px; padding: 10px 14px; margin-bottom: 10px; box-sizing: border-box; font-size: 13px; }
+	.mods-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; flex-wrap: wrap; }
+	.mods-title { font-weight: 600; color: #adbac7; }
+	.mods-actions { display: flex; align-items: center; gap: 10px; }
+	.mods-status { color: #8b949e; font-family: monospace; font-size: 12px; }
+	.mod-upload-btn { display: inline-block; padding: 4px 10px; font-size: 12px; background: #2a2e39; color: #adbac7; border: 1px solid #444c5c; border-radius: 4px; cursor: pointer; }
+	.mod-upload-btn:hover { background: #343946; color: #fff; }
+	.mods-list { display: flex; flex-wrap: wrap; gap: 8px; }
+	.mod-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; background: #1c1f26; border: 1px solid #343946; border-radius: 6px; cursor: pointer; user-select: none; }
+	.mod-chip:hover { border-color: #58a6ff; }
+	.mod-chip.mod-error { border-color: #ff5555; color: #ff9e9e; cursor: default; }
+	.mod-meta { color: #8b949e; font-size: 11px; font-family: monospace; }
+	.mods-empty { color: #8b949e; font-size: 12px; line-height: 1.4; }
 
 	/* (A) Widest default: t1 - canvas - t2 */
 	.workspace { display: grid; grid-template-columns: minmax(310px, 1fr) auto minmax(378px, 1fr); grid-template-areas: "t1 canvas t2"; gap: 24px; align-items: start; justify-items: center; margin-top: 15px; width: 100%; }
@@ -19,20 +34,20 @@
 	@media (max-width: 1200px) {
 		.workspace { grid-template-columns: 330px minmax(0, 1fr); grid-template-areas: "t1 canvas" "t2 t2"; max-width: 920px; }
 		.panel { min-width: 330px; }
-		canvas { max-width: 500px; } 
-	    .breakdown-panel { max-height: unset}
+		canvas { max-width: 500px; }
+		.breakdown-panel { max-height: unset}
 	}
 	/* (C) canvas / t1 - t2 */
 	@media (max-width: 860px) {
-	    .workspace { grid-template-columns: 330px minmax(0, 1fr); grid-template-areas: "canvas canvas" "t1 t2"; max-width: 820px; }
-	    .panel { justify-self: right; align-self: self-start; }
+		.workspace { grid-template-columns: 330px minmax(0, 1fr); grid-template-areas: "canvas canvas" "t1 t2"; max-width: 820px; }
+		.panel { justify-self: right; align-self: self-start; }
 	}
 	/* (D) Slimmest: canvas / t1 / t2 */
 	@media (max-width: 800px) {
 		.workspace { grid-template-columns: minmax(340px, 1fr); grid-template-areas: "canvas" "t1" "t2"; max-width: 520px; }
 		.tabbed-panel { max-width: 100%; }
 		canvas { justify-self: stretch; }
-	    .panel { justify-self: anchor-center;}
+		.panel { justify-self: anchor-center;}
 	}
 
 	/* (D2) Slimmest: canvas / t1 / t2 */
@@ -58,11 +73,25 @@
 </head>
 <body>
 	<h1>Votrex Shape Inspector</h1>
-	<input id="code" type="text" value="CrRgWbSw:FbGmHrFyGgHc:XkYkXwYw" placeholder="Enter shape code (e.g. CuRkWccr)">
+	<input id="code" type="text" value="" placeholder="Enter shape code (e.g. CuRkWccr or CrRgWbSw:FbGmHrFyGgHc:XkYkXwYw)">
 	<div id="status"></div>
 	<div class="controls">
 		<label>Layer Scale Shrink: <input id="shrink" type="range" min="0.5" max="0.9" step="0.02" value="0.7"></label>
 		<label><input id="guides" type="checkbox" checked> Show Slice Guides</label>
+	</div>
+
+	<div id="mods-panel" class="mods-panel">
+		<div class="mods-header">
+			<span class="mods-title">Mods (<code>./Mods_Directory/</code>)</span>
+			<div class="mods-actions">
+				<span id="mods-status" class="mods-status">Scanning...</span>
+				<label class="mod-upload-btn" title="Load mod .json files manually (useful if opened via file://)">
+					+ Load .json
+					<input id="mod-file-input" type="file" accept=".json" multiple hidden>
+				</label>
+			</div>
+		</div>
+		<div id="mods-list" class="mods-list"></div>
 	</div>
 
 	<div class="workspace">
@@ -121,7 +150,7 @@
 		</div>
 	</div>
 <script>
-const SHAPE_NAMES = {
+const BASE_SHAPE_NAMES = {
 	C: 'Circle (C)',
 	R: 'Rectangular (R)',
 	S: 'Spike (S)',
@@ -136,7 +165,7 @@ const SHAPE_NAMES = {
 	'-': 'Empty (-)'
 };
 
-const COLOR_MAP = {
+const BASE_COLOR_MAP = {
 	u: { name: 'Gray (Uncolored)', hex: '#9ea3ad' },
 	r: { name: 'Red', hex: '#ff3b3b' },
 	g: { name: 'Green', hex: '#3bff58' },
@@ -149,6 +178,105 @@ const COLOR_MAP = {
 	'-': { name: 'Empty (-)', hex: 'transparent' }
 };
 
+let SHAPE_NAMES = { ...BASE_SHAPE_NAMES };
+let COLOR_MAP = cloneColorMap(BASE_COLOR_MAP);
+let CUSTOM_SHAPE_DEFS = {};
+
+const MODS_DIR = './Mods_Directory';
+const loadedMods = [];
+
+function cloneColorMap(map) {
+	const copy = {};
+	for (const [k, v] of Object.entries(map)) {
+		copy[k] = { ...v };
+	}
+	return copy;
+}
+
+function escapeHtml(str) {
+	return String(str)
+		.replace(/&/g, '&amp;')
+		.replace(/</g, '&lt;')
+		.replace(/>/g, '&gt;')
+		.replace(/"/g, '&quot;')
+		.replace(/'/g, '&#39;');
+}
+
+function formatShapeDisplayName(key, name) {
+	if (!name) return `Custom (${key})`;
+	return name.endsWith(`(${key})`) ? name : `${name} (${key})`;
+}
+
+function normalizeModShapes(rawShapes) {
+	const result = {};
+	if (!rawShapes) return result;
+
+	const entries = Array.isArray(rawShapes)
+		? rawShapes.map((item) => [item && item.key, item])
+		: Object.entries(rawShapes);
+
+	for (const [rawKey, def] of entries) {
+		if (!rawKey || typeof rawKey !== 'string') continue;
+		const key = rawKey.charAt(0);
+		if (typeof def === 'string') {
+			result[key] = { name: formatShapeDisplayName(key, def) };
+		} else if (def && typeof def === 'object') {
+			result[key] = {
+				...def,
+				name: formatShapeDisplayName(key, def.name)
+			};
+		}
+	}
+	return result;
+}
+
+function normalizeModColors(rawColors) {
+	const result = {};
+	if (!rawColors) return result;
+
+	const entries = Array.isArray(rawColors)
+		? rawColors.map((item) => [item && item.key, item])
+		: Object.entries(rawColors);
+
+	for (const [rawKey, def] of entries) {
+		if (!rawKey || typeof rawKey !== 'string') continue;
+		const key = rawKey.charAt(0);
+		if (typeof def === 'string') {
+			result[key] = { name: `Color (${key})`, hex: def };
+		} else if (def && typeof def === 'object') {
+			result[key] = {
+				name: def.name || `Color (${key})`,
+				hex: def.hex || def.color || '#9ea3ad'
+			};
+		}
+	}
+	return result;
+}
+
+function rebuildActiveRegistry() {
+	SHAPE_NAMES = { ...BASE_SHAPE_NAMES };
+	COLOR_MAP = cloneColorMap(BASE_COLOR_MAP);
+	CUSTOM_SHAPE_DEFS = {};
+
+	for (const mod of loadedMods) {
+		if (!mod.enabled || mod.error) continue;
+
+		for (const [key, colorDef] of Object.entries(mod.colors)) {
+			COLOR_MAP[key] = { ...colorDef };
+		}
+		for (const [key, shapeDef] of Object.entries(mod.shapes)) {
+			SHAPE_NAMES[key] = shapeDef.name;
+			CUSTOM_SHAPE_DEFS[key] = shapeDef;
+		}
+	}
+}
+
+function isCrystalShape(shapeChar) {
+	if (shapeChar === 'c') return true;
+	const custom = CUSTOM_SHAPE_DEFS[shapeChar];
+	return Boolean(custom && (custom.crystal || custom.style === 'crystal' || custom.preset === 'crystal'));
+}
+
 function adjustHue(hex, amount) {
 	if (!hex || hex === 'transparent' || hex.charAt(0) !== '#') return '#9ea3ad';
 	const num = parseInt(hex.slice(1), 16);
@@ -156,6 +284,163 @@ function adjustHue(hex, amount) {
 	const g = Math.min(255, Math.max(0, ((num >> 8) & 0x00FF) + amount));
 	const b = Math.min(255, Math.max(0, (num & 0x0000FF) + amount));
 	return `rgb(${r}, ${g}, ${b})`;
+}
+
+function drawBuiltinPath(ctx, shapeChar, cx, cy, rOuter, a1, a2, aMid, angleStep, x1, y1, x2, y2) {
+	if (shapeChar === 'C' || shapeChar === 'c') {
+		ctx.moveTo(cx, cy);
+		ctx.arc(cx, cy, rOuter, a1, a2);
+		ctx.closePath();
+	} else if (shapeChar === 'R') {
+		const rCorner = rOuter / Math.cos(Math.min(angleStep / 2, Math.PI / 3));
+		const xm = cx + rCorner * Math.cos(aMid);
+		const ym = cy + rCorner * Math.sin(aMid);
+		ctx.moveTo(cx, cy);
+		ctx.lineTo(x1, y1);
+		ctx.lineTo(xm, ym);
+		ctx.lineTo(x2, y2);
+		ctx.closePath();
+	} else if (shapeChar === 'S') {
+		const rDip = rOuter * 0.4;
+		const rTip = rOuter * 1.34;
+		ctx.moveTo(cx, cy);
+		ctx.lineTo(cx + rDip * Math.cos(a1), cy + rDip * Math.sin(a1));
+		ctx.lineTo(cx + rTip * Math.cos(aMid), cy + rTip * Math.sin(aMid));
+		ctx.lineTo(cx + rDip * Math.cos(a2), cy + rDip * Math.sin(a2));
+		ctx.closePath();
+	} else if (shapeChar === 'W') {
+		const rCtrl = rOuter * 0.35;
+		const ctrlX = cx + rCtrl * Math.cos(aMid);
+		const ctrlY = cy + rCtrl * Math.sin(aMid);
+		ctx.moveTo(cx, cy);
+		ctx.lineTo(x1, y1);
+		ctx.quadraticCurveTo(ctrlX, ctrlY, x2, y2);
+		ctx.closePath();
+	} else if (shapeChar === 'F') {
+		const rSide = rOuter * 0.78;
+		const sx1 = cx + rSide * Math.cos(a1);
+		const sy1 = cy + rSide * Math.sin(a1);
+		const sx2 = cx + rSide * Math.cos(a2);
+		const sy2 = cy + rSide * Math.sin(a2);
+		const bulgeX = cx + (rOuter * 1.5) * Math.cos(aMid);
+		const bulgeY = cy + (rOuter * 1.5) * Math.sin(aMid);
+		ctx.moveTo(cx, cy);
+		ctx.lineTo(sx1, sy1);
+		ctx.quadraticCurveTo(bulgeX, bulgeY, sx2, sy2);
+		ctx.closePath();
+	} else if (shapeChar === 'G') {
+		const rDip = rOuter * 0.45;
+		ctx.moveTo(cx, cy);
+		ctx.lineTo(x1, y1);
+		ctx.lineTo(cx + rDip * Math.cos(aMid), cy + rDip * Math.sin(aMid));
+		ctx.lineTo(x2, y2);
+		ctx.closePath();
+	} else if (shapeChar === 'H') {
+		ctx.moveTo(cx, cy);
+		ctx.lineTo(x1, y1);
+		ctx.lineTo(x2, y2);
+		ctx.closePath();
+	} else if (shapeChar === 'X') {
+		const rWall = rOuter * 0.5;
+		const aBase1 = a1 + angleStep * 0.28;
+		const aBase2 = a1 + angleStep * 0.72;
+		ctx.moveTo(cx, cy);
+		ctx.lineTo(cx + rWall * Math.cos(a1), cy + rWall * Math.sin(a1));
+		ctx.lineTo(cx + rOuter * 1.1 * Math.cos(aBase1), cy + rOuter * 1.1 * Math.sin(aBase1));
+		ctx.lineTo(cx + rOuter * 1.1 * Math.cos(aBase2), cy + rOuter * 1.1 * Math.sin(aBase2));
+		ctx.lineTo(cx + rWall * Math.cos(a2), cy + rWall * Math.sin(a2));
+		ctx.closePath();
+	} else if (shapeChar === 'Y') {
+		const rWall = rOuter * 0.5;
+		const rDoorApex = rOuter * 0.7;
+		const aBase1 = a1 + angleStep * 0.28;
+		const aBase2 = a1 + angleStep * 0.72;
+		ctx.moveTo(cx, cy);
+		ctx.lineTo(cx + rWall * Math.cos(a1), cy + rWall * Math.sin(a1));
+		ctx.lineTo(cx + rOuter * 1.1 * Math.cos(aBase1), cy + rOuter * 1.1 * Math.sin(aBase1));
+		ctx.lineTo(cx + rDoorApex * Math.cos(aMid), cy + rDoorApex * Math.sin(aMid));
+		ctx.lineTo(cx + rOuter * 1.1 * Math.cos(aBase2), cy + rOuter * 1.1 * Math.sin(aBase2));
+		ctx.lineTo(cx + rWall * Math.cos(a2), cy + rWall * Math.sin(a2));
+		ctx.closePath();
+	} else if (shapeChar === 'P') {
+		const xm = cx + (rOuter * 0.6) * Math.cos(aMid);
+		const ym = cy + (rOuter * 0.6) * Math.sin(aMid);
+		ctx.arc(xm, ym, rOuter / 6, 0, Math.PI * 2);
+	} else {
+		ctx.moveTo(cx, cy);
+		ctx.lineTo(x1, y1);
+		ctx.lineTo(x2, y2);
+		ctx.closePath();
+	}
+}
+
+function drawCustomPath(ctx, def, cx, cy, rOuter, a1, a2, aMid, angleStep, x1, y1, x2, y2) {
+	const toXY = (t, r) => {
+		const angle = a1 + t * angleStep;
+		const rad = r * rOuter;
+		return [cx + rad * Math.cos(angle), cy + rad * Math.sin(angle)];
+	};
+
+	if (def.type === 'circle') {
+		const [xm, ym] = toXY(def.t ?? 0.5, def.r ?? 0.6);
+		const cr = (def.radius ?? 0.18) * rOuter;
+		ctx.arc(xm, ym, cr, 0, Math.PI * 2);
+		return;
+	}
+
+	if (def.type === 'arc') {
+		const rOut = (def.radius ?? 1) * rOuter;
+		const rIn = (def.innerRadius ?? 0) * rOuter;
+		if (rIn > 0) {
+			ctx.arc(cx, cy, rOut, a1, a2);
+			ctx.arc(cx, cy, rIn, a2, a1, true);
+			ctx.closePath();
+		} else {
+			ctx.moveTo(cx, cy);
+			ctx.arc(cx, cy, rOut, a1, a2);
+			ctx.closePath();
+		}
+		return;
+	}
+
+	if (Array.isArray(def.points) && def.points.length > 0) {
+		def.points.forEach((pt, idx) => {
+			if (Array.isArray(pt)) {
+				const [px, py] = toXY(pt[0], pt[1]);
+				if (idx === 0) ctx.moveTo(px, py);
+				else ctx.lineTo(px, py);
+			} else if (pt && Array.isArray(pt.q)) {
+				if (idx === 0) ctx.moveTo(cx, cy);
+				const [cpx, cpy] = toXY(pt.q[0], pt.q[1]);
+				const [ex, ey] = toXY(pt.q[2], pt.q[3]);
+				ctx.quadraticCurveTo(cpx, cpy, ex, ey);
+			} else if (pt && Array.isArray(pt.c)) {
+				if (idx === 0) ctx.moveTo(cx, cy);
+				const [c1x, c1y] = toXY(pt.c[0], pt.c[1]);
+				const [c2x, c2y] = toXY(pt.c[2], pt.c[3]);
+				const [ex, ey] = toXY(pt.c[4], pt.c[5]);
+				ctx.bezierCurveTo(c1x, c1y, c2x, c2y, ex, ey);
+			}
+		});
+		ctx.closePath();
+		return;
+	}
+
+	if (def.preset) {
+		const presetMap = {
+			circle: 'C', crystal: 'c', rect: 'R', rectangle: 'R',
+			spike: 'S', concave: 'W', flower: 'F', crown: 'G',
+			triangle: 'H', refined: 'X', 'over-refined': 'Y', pin: 'P'
+		};
+		const mapped = presetMap[String(def.preset).toLowerCase()] || def.preset;
+		drawBuiltinPath(ctx, mapped, cx, cy, rOuter, a1, a2, aMid, angleStep, x1, y1, x2, y2);
+		return;
+	}
+
+	ctx.moveTo(cx, cy);
+	ctx.lineTo(x1, y1);
+	ctx.lineTo(x2, y2);
+	ctx.closePath();
 }
 
 function drawLayer(ctx, parts, cx, cy, rOuter, showGuides) {
@@ -193,103 +478,20 @@ function drawLayer(ctx, parts, cx, cy, rOuter, showGuides) {
 		ctx.save();
 		ctx.beginPath();
 
-		if (shapeChar === 'C' || shapeChar === 'c') {
-			ctx.moveTo(cx, cy);
-			ctx.arc(cx, cy, rOuter, a1, a2);
-			ctx.closePath();
-		} else if (shapeChar === 'R') {
-			const rCorner = rOuter / Math.cos(Math.min(angleStep / 2, Math.PI / 3));
-			const xm = cx + rCorner * Math.cos(aMid);
-			const ym = cy + rCorner * Math.sin(aMid);
-			ctx.moveTo(cx, cy);
-			ctx.lineTo(x1, y1);
-			ctx.lineTo(xm, ym);
-			ctx.lineTo(x2, y2);
-			ctx.closePath();
-		} else if (shapeChar === 'S') {
-			const rDip = rOuter * 0.4;
-			const rTip = rOuter * 1.34;
-			ctx.moveTo(cx, cy);
-			ctx.lineTo(cx + rDip * Math.cos(a1), cy + rDip * Math.sin(a1));
-			ctx.lineTo(cx + rTip * Math.cos(aMid), cy + rTip * Math.sin(aMid));
-			ctx.lineTo(cx + rDip * Math.cos(a2), cy + rDip * Math.sin(a2));
-			ctx.closePath();
-		} else if (shapeChar === 'W') {
-			const rCtrl = rOuter * 0.35;
-			const ctrlX = cx + rCtrl * Math.cos(aMid);
-			const ctrlY = cy + rCtrl * Math.sin(aMid);
-			ctx.moveTo(cx, cy);
-			ctx.lineTo(x1, y1);
-			ctx.quadraticCurveTo(ctrlX, ctrlY, x2, y2);
-			ctx.closePath();
-		} else if (shapeChar === 'F') {
-			const rSide = rOuter * 0.78;
-			const sx1 = cx + rSide * Math.cos(a1);
-			const sy1 = cy + rSide * Math.sin(a1);
-			const sx2 = cx + rSide * Math.cos(a2);
-			const sy2 = cy + rSide * Math.sin(a2);
-			const bulgeX = cx + (rOuter * 1.5) * Math.cos(aMid);
-			const bulgeY = cy + (rOuter * 1.5) * Math.sin(aMid);
-			ctx.moveTo(cx, cy);
-			ctx.lineTo(sx1, sy1);
-			ctx.quadraticCurveTo(bulgeX, bulgeY, sx2, sy2);
-			ctx.closePath();
-		} else if (shapeChar === 'G') {
-			const rDip = rOuter * 0.45;
-			ctx.moveTo(cx, cy);
-			ctx.lineTo(x1, y1);
-			ctx.lineTo(cx + rDip * Math.cos(aMid), cy + rDip * Math.sin(aMid));
-			ctx.lineTo(x2, y2);
-			ctx.closePath();
-		} else if (shapeChar === 'H') {
-			ctx.moveTo(cx, cy);
-			ctx.lineTo(x1, y1);
-			ctx.lineTo(x2, y2);
-			ctx.closePath();
-		} else if (shapeChar === 'X') {
-			const rWall = rOuter * 0.5;
-			const aBase1 = a1 + angleStep * 0.28;
-			const aBase2 = a1 + angleStep * 0.72;
-			ctx.moveTo(cx, cy);
-			ctx.lineTo(cx + rWall * Math.cos(a1), cy + rWall * Math.sin(a1));
-			ctx.lineTo(cx + rOuter*1.1 * Math.cos(aBase1), cy + rOuter*1.1 * Math.sin(aBase1));
-			ctx.lineTo(cx + rOuter*1.1 * Math.cos(aBase2), cy + rOuter*1.1 * Math.sin(aBase2));
-			ctx.lineTo(cx + rWall * Math.cos(a2), cy + rWall * Math.sin(a2));
-			ctx.closePath();
-		} else if (shapeChar === 'Y') {
-			const rWall = rOuter * 0.5;
-			const rDoorApex = rOuter * 0.7;
-			const aBase1 = a1 + angleStep * 0.28;
-			const aBase2 = a1 + angleStep * 0.72;
-			const aDoor1 = a1 + angleStep * 0.29;
-			const aDoor2 = a1 + angleStep * 0.71;
-			ctx.moveTo(cx, cy);
-			ctx.lineTo(cx + rWall * Math.cos(a1), cy + rWall * Math.sin(a1));
-			ctx.lineTo(cx + rOuter*1.1 * Math.cos(aBase1), cy + rOuter*1.1 * Math.sin(aBase1));
-//			ctx.lineTo(cx + rDoorApex*2 * Math.cos(aDoor1), cy + rDoorApex*2 * Math.sin(aDoor1));
-			ctx.lineTo(cx + rDoorApex * Math.cos(aMid), cy + rDoorApex * Math.sin(aMid));
-//			ctx.lineTo(cx + rDoorApex*2 * Math.cos(aDoor2), cy + rDoorApex*2 * Math.sin(aDoor2));
-			ctx.lineTo(cx + rOuter*1.1 * Math.cos(aBase2), cy + rOuter*1.1 * Math.sin(aBase2));
-			ctx.lineTo(cx + rWall * Math.cos(a2), cy + rWall * Math.sin(a2));
-			ctx.closePath();
-		} else if (shapeChar === 'P') {
-			const xm = cx + (rOuter * 0.6) * Math.cos(aMid);
-			const ym = cy + (rOuter * 0.6) * Math.sin(aMid);
-			ctx.arc(xm, ym, rOuter / 6, 0, Math.PI * 2);
-			colorInfo.hex = `#9ea3ad`;
+		const customDef = CUSTOM_SHAPE_DEFS[shapeChar];
+		if (customDef) {
+			drawCustomPath(ctx, customDef, cx, cy, rOuter, a1, a2, aMid, angleStep, x1, y1, x2, y2);
 		} else {
-			ctx.moveTo(cx, cy);
-			ctx.lineTo(x1, y1);
-			ctx.lineTo(x2, y2);
-			ctx.closePath();
+			drawBuiltinPath(ctx, shapeChar, cx, cy, rOuter, a1, a2, aMid, angleStep, x1, y1, x2, y2);
 		}
 
-		if (shapeChar === 'c') {
-			// Half-width of the slice at its outer arc (clamped to rOuter for wide slices)
+		const isPin = (!customDef && shapeChar === 'P') || (customDef && customDef.preset === 'pin');
+		const fillHex = (customDef && customDef.fixedColor) ? customDef.fixedColor : (isPin ? '#9ea3ad' : colorInfo.hex);
+
+		if (isCrystalShape(shapeChar)) {
 			const halfSpan = rOuter * Math.sin(Math.min(angleStep / 2, Math.PI / 2));
 			const perpAngle = aMid + Math.PI / 2;
 
-			// Center the gradient along the radial bisector (cx, cy) -> aMid
 			const gx = cx + (rOuter * 0.5) * Math.cos(aMid);
 			const gy = cy + (rOuter * 0.5) * Math.sin(aMid);
 
@@ -299,18 +501,18 @@ function drawLayer(ctx, parts, cx, cy, rOuter, showGuides) {
 			const yEnd = gy + halfSpan * Math.sin(perpAngle);
 
 			const grad = ctx.createLinearGradient(xStart, yStart, xEnd, yEnd);
-			grad.addColorStop(0, adjustHue(colorInfo.hex, -65));    // Light at left contact edge (a1)
-			grad.addColorStop(0.25, colorInfo.hex);                 // Base color
-			grad.addColorStop(0.5, adjustHue(colorInfo.hex, -75));  // Darkest line down the center (aMid)
-			grad.addColorStop(0.75, colorInfo.hex);                 // Base color
-			grad.addColorStop(1, adjustHue(colorInfo.hex, -65));    // Light at right contact edge (a2)
+			grad.addColorStop(0, adjustHue(fillHex, -65));
+			grad.addColorStop(0.25, fillHex);
+			grad.addColorStop(0.5, adjustHue(fillHex, -75));
+			grad.addColorStop(0.75, fillHex);
+			grad.addColorStop(1, adjustHue(fillHex, -65));
 
 			ctx.globalAlpha = 0.82;
 			ctx.fillStyle = grad;
-			ctx.strokeStyle = colorInfo.hex;
+			ctx.strokeStyle = fillHex;
 		} else {
 			ctx.globalAlpha = 1.0;
-			ctx.fillStyle = colorInfo.hex;
+			ctx.fillStyle = fillHex;
 			ctx.strokeStyle = '#2c313c';
 		}
 		ctx.fill();
@@ -351,9 +553,8 @@ function computeShapeColorSummary(layers) {
 			const isEmpty = rawShape === '-' || part === '--';
 			const shapeKey = isEmpty ? '-' : rawShape;
 
-			// Non-crystal & empty shapes treat uncolored ('u') as empty ('-')
 			let colorKey = rawColor;
-			if (isEmpty || (rawShape !== 'c' && rawColor === 'u')) {
+			if (isEmpty || (!isCrystalShape(rawShape) && rawColor === 'u')) {
 				colorKey = '-';
 			}
 
@@ -381,12 +582,12 @@ function renderSummaryTable(tbodyId, statsObj, labelFn, swatchFn) {
 			const swatchHex = swatchFn ? swatchFn(key) : null;
 			const swatchHtml =
 				swatchHex && swatchHex !== 'transparent'
-					? `<span class="swatch" style="background:${swatchHex};"></span>`
+					? `<span class="swatch" style="background:${escapeHtml(swatchHex)};"></span>`
 					: '';
 			return `
 				<tr>
-					<td>${swatchHtml}${labelFn(key)}</td>
-					<td>${formatAmount(stat)}</td>
+					<td>${swatchHtml}${escapeHtml(labelFn(key))}</td>
+					<td>${escapeHtml(formatAmount(stat))}</td>
 				</tr>
 			`;
 		})
@@ -413,9 +614,8 @@ function renderSummaryWindow(layers) {
 		'summary-pairs-body',
 		pairStats,
 		(pairKey) => {
-			const [s, c] = pairKey.split('|');
-			const sLabel = SHAPE_NAMES[s] || `Custom (${s})`;
-			return `${sLabel}`;
+			const [s] = pairKey.split('|');
+			return SHAPE_NAMES[s] || `Custom (${s})`;
 		},
 		(pairKey) => {
 			const [, c] = pairKey.split('|');
@@ -445,8 +645,184 @@ function initSummaryTabs() {
 	});
 }
 
-initSummaryTabs();
+function renderModsPanel(note = '') {
+	const listEl = document.getElementById('mods-list');
+	const statusEl = document.getElementById('mods-status');
+	listEl.innerHTML = '';
 
+	if (loadedMods.length === 0) {
+		statusEl.textContent = '0 mods found';
+		const msg = document.createElement('div');
+		msg.className = 'mods-empty';
+		msg.textContent = note || 'No mod .json files discovered in ./Mods_Directory/. Serve over HTTP (or add Mods_Directory/manifest.json), or use "+ Load .json".';
+		listEl.appendChild(msg);
+		return;
+	}
+
+	const enabledCount = loadedMods.filter((m) => m.enabled && !m.error).length;
+	statusEl.textContent = `${enabledCount}/${loadedMods.length} enabled`;
+
+	loadedMods.forEach((mod) => {
+		const label = document.createElement('label');
+		label.className = mod.error ? 'mod-chip mod-error' : 'mod-chip';
+
+		const shapeKeys = Object.keys(mod.shapes);
+		const colorKeys = Object.keys(mod.colors);
+		const tooltipParts = [];
+		if (mod.description) tooltipParts.push(mod.description);
+		tooltipParts.push(`File: ${mod.filename}`);
+		if (shapeKeys.length) tooltipParts.push(`Shapes: ${shapeKeys.join(', ')}`);
+		if (colorKeys.length) tooltipParts.push(`Colors: ${colorKeys.join(', ')}`);
+		if (mod.error) tooltipParts.push(`Error: ${mod.error}`);
+		label.title = tooltipParts.join('\n');
+
+		const checkbox = document.createElement('input');
+		checkbox.type = 'checkbox';
+		checkbox.checked = Boolean(mod.enabled && !mod.error);
+		checkbox.disabled = Boolean(mod.error);
+		checkbox.addEventListener('change', () => {
+			mod.enabled = checkbox.checked;
+			rebuildActiveRegistry();
+			renderModsPanel();
+			render();
+		});
+
+		const nameSpan = document.createElement('span');
+		nameSpan.textContent = mod.name;
+
+		const metaSpan = document.createElement('span');
+		metaSpan.className = 'mod-meta';
+		metaSpan.textContent = mod.error
+			? '(invalid JSON)'
+			: `(${shapeKeys.length}S, ${colorKeys.length}C)`;
+
+		label.appendChild(checkbox);
+		label.appendChild(nameSpan);
+		label.appendChild(metaSpan);
+		listEl.appendChild(label);
+	});
+}
+
+function upsertMod(filename, data, error = null) {
+	const existingIdx = loadedMods.findIndex((m) => m.filename === filename);
+	const entry = error
+		? {
+			filename,
+			name: filename,
+			description: '',
+			enabled: false,
+			shapes: {},
+			colors: {},
+			error
+		}
+		: {
+			filename,
+			name: data.name || filename.replace(/\.json$/i, ''),
+			description: data.description || '',
+			enabled: data.enabled !== false,
+			shapes: normalizeModShapes(data.shapes),
+			colors: normalizeModColors(data.colors),
+			error: null
+		};
+
+	if (existingIdx >= 0) {
+		loadedMods[existingIdx] = entry;
+	} else {
+		loadedMods.push(entry);
+	}
+}
+
+async function discoverModFilenames() {
+	const found = new Set();
+	const dirUrl = new URL(`${MODS_DIR}/`, window.location.href);
+
+	// 1. Try directory listing (works on Python http.server, Apache, Nginx, Live Server, etc.)
+	try {
+		const dirRes = await fetch(dirUrl.href, { cache: 'no-store' });
+		if (dirRes.ok) {
+			const contentType = dirRes.headers.get('content-type') || '';
+			const text = await dirRes.text();
+			if (contentType.includes('text/html') || text.includes('<a ')) {
+				const doc = new DOMParser().parseFromString(text, 'text/html');
+				doc.querySelectorAll('a[href]').forEach((a) => {
+					const href = a.getAttribute('href');
+					if (!href || href.startsWith('?') || href.startsWith('#')) return;
+					try {
+						const resolved = new URL(href, dirUrl);
+						if (!resolved.pathname.startsWith(dirUrl.pathname)) return;
+						const rel = decodeURIComponent(resolved.pathname.slice(dirUrl.pathname.length));
+						if (rel && !rel.includes('/') && /\.json$/i.test(rel) && rel.toLowerCase() !== 'manifest.json') {
+							found.add(rel);
+						}
+					} catch (_) {}
+				});
+			}
+		}
+	} catch (_) {}
+
+	// 2. Also check Mods_Directory/manifest.json (works on static hosts without directory indexing)
+	try {
+		const manRes = await fetch(`${MODS_DIR}/manifest.json`, { cache: 'no-store' });
+		if (manRes.ok) {
+			const manifest = await manRes.json();
+			const list = Array.isArray(manifest) ? manifest : (manifest.mods || manifest.files || []);
+			list.forEach((item) => {
+				if (typeof item === 'string' && /\.json$/i.test(item) && item.toLowerCase() !== 'manifest.json') {
+					found.add(item.replace(/^\.\//, ''));
+				}
+			});
+		}
+	} catch (_) {}
+
+	return Array.from(found).sort((a, b) => a.localeCompare(b));
+}
+
+async function loadModsFromDirectory() {
+	if (window.location.protocol === 'file:') {
+		renderModsPanel('Opened via file:// — browser security blocks auto-reading ./Mods_Directory/. Start a local server (e.g. python -m http.server) or use "+ Load .json".');
+		return;
+	}
+
+	const filenames = await discoverModFilenames();
+	if (filenames.length === 0) {
+		renderModsPanel();
+		return;
+	}
+
+	await Promise.all(filenames.map(async (filename) => {
+		try {
+			const res = await fetch(`${MODS_DIR}/${encodeURIComponent(filename)}`, { cache: 'no-store' });
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			const data = await res.json();
+			upsertMod(filename, data);
+		} catch (err) {
+			upsertMod(filename, null, err.message);
+		}
+	}));
+
+	rebuildActiveRegistry();
+	renderModsPanel();
+	render();
+}
+
+document.getElementById('mod-file-input').addEventListener('change', async (e) => {
+	const files = Array.from(e.target.files || []);
+	for (const file of files) {
+		if (!/\.json$/i.test(file.name) || file.name.toLowerCase() === 'manifest.json') continue;
+		try {
+			const data = JSON.parse(await file.text());
+			upsertMod(file.name, data);
+		} catch (err) {
+			upsertMod(file.name, null, err.message);
+		}
+	}
+	e.target.value = '';
+	rebuildActiveRegistry();
+	renderModsPanel();
+	render();
+});
+
+initSummaryTabs();
 
 let activeLayerTab = 0;
 
@@ -478,7 +854,7 @@ function render() {
 
 	const cx = canvas.width / 2;
 	const cy = canvas.height / 2;
-	const baseRadius = (cx+cy) * .707 / 2 ;
+	const baseRadius = (cx + cy) * 0.707 / 2;
 
 	ctx.clearRect(0, 0, canvas.width, canvas.height);
 	tabBar.innerHTML = '';
@@ -501,7 +877,6 @@ function render() {
 		const n = parts.length;
 		layerCounts.push(`L${layerIdx + 1}: ${n}`);
 
-		// 1. Create dynamic tab button with mini-canvas preview
 		const btn = document.createElement('button');
 		btn.type = 'button';
 		btn.className = 'tab-btn';
@@ -509,25 +884,23 @@ function render() {
 
 		const miniCanvas = document.createElement('canvas');
 		miniCanvas.className = 'mini-layer-canvas';
-		miniCanvas.width = 56; // 2x resolution for crisp 28px display
+		miniCanvas.width = 56;
 		miniCanvas.height = 56;
 
 		btn.appendChild(miniCanvas);
 
 		const labelSpan = document.createElement('span');
-		labelSpan.style.minWidth = "66px";
+		labelSpan.style.minWidth = '66px';
 		labelSpan.textContent = `Layer ${layerIdx + 1} \n ${n} x ${(360 / (n || 1)).toFixed(1)}°`;
 		btn.appendChild(labelSpan);
 		btn.addEventListener('click', () => selectLayerTab(layerIdx));
 		tabBar.appendChild(btn);
 
-		// 2. Create dynamic tab pane with layer table
 		const pane = document.createElement('div');
 		pane.className = 'tab-pane';
 
 		const metaDiv = document.createElement('div');
 		metaDiv.className = 'layer-header';
-		//metaDiv.textContent = `Layer ${layerIdx + 1}: ${n} slices (${(360 / (n || 1)).toFixed(1)}° each)`;
 		pane.appendChild(metaDiv);
 
 		const table = document.createElement('table');
@@ -549,8 +922,8 @@ function render() {
 			drawLayer(ctx, parts, cx, cy, rOuter, showGuides && layerIdx === 0);
 
 			const miniCtx = miniCanvas.getContext('2d');
-			miniWidth = miniCanvas.width / 2;
-			drawLayer(miniCtx, parts, miniWidth, miniWidth, miniWidth * .707, showGuides);
+			const miniWidth = miniCanvas.width / 2;
+			drawLayer(miniCtx, parts, miniWidth, miniWidth, miniWidth * 0.707, showGuides);
 
 			parts.forEach((part, i) => {
 				const shapeChar = part.charAt(0);
@@ -561,9 +934,9 @@ function render() {
 				const row = document.createElement('tr');
 				row.innerHTML = `
 					<td>#${i + 1}</td>
-					<td><code>${part}</code></td>
-					<td>${shapeLabel}</td>
-					<td><span class="swatch" style="background:${colorInfo.hex};"></span>${colorInfo.name}</td>
+					<td><code>${escapeHtml(part)}</code></td>
+					<td>${escapeHtml(shapeLabel)}</td>
+					<td><span class="swatch" style="background:${escapeHtml(colorInfo.hex)};"></span>${escapeHtml(colorInfo.name)}</td>
 				`;
 				tbody.appendChild(row);
 			});
@@ -580,10 +953,18 @@ function render() {
 	status.textContent = `Parsed ${layers.length} layer(s) — Slices per layer: ${layerCounts.join(' | ')}`;
 }
 
+// Apply optional ?shape=... URL parameter upon initiation
+const urlParams = new URLSearchParams(window.location.search);
+if (urlParams.has('shape')) {
+	document.getElementById('code').value = urlParams.get('shape');
+}
+
 document.getElementById('code').addEventListener('input', render);
 document.getElementById('shrink').addEventListener('input', render);
 document.getElementById('guides').addEventListener('change', render);
+
 render();
+loadModsFromDirectory();
 </script>
 </body>
 </html>
