@@ -83,6 +83,7 @@
 	<div id="status"></div>
 	<div class="controls">
 		<label>Layer Scale Shrink: <input id="shrink" type="range" min="0.5" max="0.9" step="0.02" value="0.7"></label>
+		<label>Origin Offset: <input id="origin-offset" type="range" min="0" max="50" step="1" value="5"> <span id="origin-offset-val">5px</span></label>
 		<label><input id="guides" type="checkbox" checked> Show Slice Guides</label>
 	</div>
 
@@ -147,7 +148,7 @@
 			</div>
 		</div>
 
-		<canvas id="canvas" width="460" height="460"></canvas>
+		<canvas id="canvas" width="500" height="500"></canvas>
 
 		<div class="panel breakdown-panel">
 			<h2>Layer Breakdown</h2>
@@ -510,10 +511,11 @@ function drawCustomPath(ctx, def, cx, cy, rOuter, a1, a2, aMid, angleStep, x1, y
 	ctx.closePath();
 }
 
-function drawLayer(ctx, parts, cx, cy, rOuter, showGuides) {
+function drawLayer(ctx, parts, cx, cy, rOuter, showGuides, originOffset = 0) {
 	const n = parts.length;
 	if (n === 0) return;
 	const angleStep = (2 * Math.PI) / n;
+	const effectiveOffset = n > 1 ? originOffset : 0;
 
 	parts.forEach((part, i) => {
 		const shapeChar = part.charAt(0);
@@ -524,16 +526,12 @@ function drawLayer(ctx, parts, cx, cy, rOuter, showGuides) {
 		const a2 = (i + 1) * angleStep - Math.PI / 2;
 		const aMid = (a1 + a2) / 2;
 
-		const x1 = cx + rOuter * Math.cos(a1);
-		const y1 = cy + rOuter * Math.sin(a1);
-		const x2 = cx + rOuter * Math.cos(a2);
-		const y2 = cy + rOuter * Math.sin(a2);
-
 		if (showGuides) {
+			const guideRadius = rOuter + effectiveOffset;
 			ctx.save();
 			ctx.beginPath();
 			ctx.moveTo(cx, cy);
-			ctx.lineTo(x1, y1);
+			ctx.lineTo(cx + guideRadius * Math.cos(a1), cy + guideRadius * Math.sin(a1));
 			ctx.strokeStyle = '#3a404e';
 			ctx.lineWidth = 1;
 			ctx.stroke();
@@ -542,14 +540,22 @@ function drawLayer(ctx, parts, cx, cy, rOuter, showGuides) {
 
 		if (shapeChar === '-' || part === '--') return;
 
+		const sliceCx = cx + effectiveOffset * Math.cos(aMid);
+		const sliceCy = cy + effectiveOffset * Math.sin(aMid);
+
+		const x1 = sliceCx + rOuter * Math.cos(a1);
+		const y1 = sliceCy + rOuter * Math.sin(a1);
+		const x2 = sliceCx + rOuter * Math.cos(a2);
+		const y2 = sliceCy + rOuter * Math.sin(a2);
+
 		ctx.save();
 		ctx.beginPath();
 
 		const customDef = CUSTOM_SHAPE_DEFS[shapeChar];
 		if (customDef) {
-			drawCustomPath(ctx, customDef, cx, cy, rOuter, a1, a2, aMid, angleStep, x1, y1, x2, y2);
+			drawCustomPath(ctx, customDef, sliceCx, sliceCy, rOuter, a1, a2, aMid, angleStep, x1, y1, x2, y2);
 		} else {
-			drawBuiltinPath(ctx, shapeChar, cx, cy, rOuter, a1, a2, aMid, angleStep, x1, y1, x2, y2);
+			drawBuiltinPath(ctx, shapeChar, sliceCx, sliceCy, rOuter, a1, a2, aMid, angleStep, x1, y1, x2, y2);
 		}
 
 		const isPin = (!customDef && shapeChar === 'P') || (customDef && customDef.preset === 'pin');
@@ -559,8 +565,8 @@ function drawLayer(ctx, parts, cx, cy, rOuter, showGuides) {
 			const halfSpan = rOuter * Math.sin(Math.min(angleStep / 2, Math.PI / 2));
 			const perpAngle = aMid + Math.PI / 2;
 
-			const gx = cx + (rOuter * 0.5) * Math.cos(aMid);
-			const gy = cy + (rOuter * 0.5) * Math.sin(aMid);
+			const gx = sliceCx + (rOuter * 0.5) * Math.cos(aMid);
+			const gy = sliceCy + (rOuter * 0.5) * Math.sin(aMid);
 
 			const xStart = gx - halfSpan * Math.cos(perpAngle);
 			const yStart = gy - halfSpan * Math.sin(perpAngle);
@@ -969,7 +975,10 @@ function selectLayerTab(index) {
 function render() {
 	const code = document.getElementById('code').value.trim();
 	const shrink = parseFloat(document.getElementById('shrink').value);
-	const showGuides = document.getElementById('guides').checked;
+	const originOffsetInput = document.getElementById('origin-offset');
+	const originOffset = originOffsetInput ? parseFloat(originOffsetInput.value) : 5;
+	const originOffsetVal = document.getElementById('origin-offset-val');
+	if (originOffsetVal) originOffsetVal.textContent = `${originOffset}px`;	const showGuides = document.getElementById('guides').checked;
 	const canvas = document.getElementById('canvas');
 	const ctx = canvas.getContext('2d');
 	const tabBar = document.getElementById('layer-tab-bar');
@@ -978,8 +987,8 @@ function render() {
 
 	const cx = canvas.width / 2;
 	const cy = canvas.height / 2;
-	const baseRadius = (cx + cy) * 0.707 / 2;
-
+	const nominalRadius = 162.6;
+	const baseRadius = Math.min(nominalRadius, Math.max(40, (Math.min(cx, cy) - 10 - originOffset) / 1.36));
 	ctx.clearRect(0, 0, canvas.width, canvas.height);
 	tabBar.innerHTML = '';
 	tabPanes.innerHTML = '';
@@ -1042,8 +1051,9 @@ function render() {
 		const tbody = table.querySelector('tbody');
 
 		if (n > 0) {
-			const rOuter = baseRadius * Math.pow(shrink, layerIdx);
-			drawLayer(ctx, parts, cx, cy, rOuter, showGuides && layerIdx === 0);
+			const scale = Math.pow(shrink, layerIdx);
+			const rOuter = baseRadius * scale;
+			drawLayer(ctx, parts, cx, cy, rOuter, showGuides && layerIdx === 0, originOffset);
 
 			const miniCtx = miniCanvas.getContext('2d');
 			const miniWidth = miniCanvas.width / 2;
@@ -1085,6 +1095,7 @@ if (urlParams.has('shape')) {
 
 document.getElementById('code').addEventListener('input', render);
 document.getElementById('shrink').addEventListener('input', render);
+document.getElementById('origin-offset').addEventListener('input', render);
 document.getElementById('guides').addEventListener('change', render);
 
 render();
