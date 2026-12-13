@@ -374,6 +374,37 @@ function drawBuiltinPath(ctx, shapeChar, cx, cy, rOuter, a1, a2, aMid, angleStep
 	}
 }
 
+function computeArc3Controls(p1, p2, p3, opts = {}) {
+	const alpha = opts.alpha ?? 0.32;
+	const beta = opts.beta ?? 0.56;
+	const gamma = opts.gamma ?? 0.55;
+	const vx = p3[0] - p1[0];
+	const vy = p3[1] - p1[1];
+	const L = Math.hypot(vx, vy);
+	if (L < 1e-6) return null;
+
+	const ux = vx / L;
+	const uy = vy / L;
+	const nx = -uy;
+	const ny = ux;
+
+	const dx = p2[0] - p1[0];
+	const dy = p2[1] - p1[1];
+	const s = dx * ux + dy * uy;
+	const h = dx * nx + dy * ny;
+
+	// Clamp chord projections so extreme apex placements stay smooth without looping
+	const s1 = Math.max(s, 0.05 * L);
+	const s2 = Math.max(L - s, 0.05 * L);
+
+	return {
+		c1a: [p1[0] + alpha * s1 * ux + beta * h * nx, p1[1] + alpha * s1 * uy + beta * h * ny],
+		c1b: [p2[0] - gamma * s1 * ux, p2[1] - gamma * s1 * uy],
+		c2a: [p2[0] + gamma * s2 * ux, p2[1] + gamma * s2 * uy],
+		c2b: [p3[0] - alpha * s2 * ux + beta * h * nx, p3[1] - alpha * s2 * uy + beta * h * ny]
+	};
+}
+
 function drawCustomPath(ctx, def, cx, cy, rOuter, a1, a2, aMid, angleStep, x1, y1, x2, y2) {
 	const toXY = (t, r) => {
 		const angle = a1 + t * angleStep;
@@ -404,22 +435,52 @@ function drawCustomPath(ctx, def, cx, cy, rOuter, a1, a2, aMid, angleStep, x1, y
 	}
 
 	if (Array.isArray(def.points) && def.points.length > 0) {
+		let lastXY = [cx, cy];
 		def.points.forEach((pt, idx) => {
 			if (Array.isArray(pt)) {
-				const [px, py] = toXY(pt[0], pt[1]);
-				if (idx === 0) ctx.moveTo(px, py);
-				else ctx.lineTo(px, py);
+				const xy = toXY(pt[0], pt[1]);
+				if (idx === 0) ctx.moveTo(xy[0], xy[1]);
+				else ctx.lineTo(xy[0], xy[1]);
+				lastXY = xy;
+			} else if (pt && Array.isArray(pt.arc3)) {
+				const pts = pt.arc3;
+				let p1, p2, p3;
+				if (pts.length >= 3) {
+					p1 = toXY(pts[0][0], pts[0][1]);
+					p2 = toXY(pts[1][0], pts[1][1]);
+					p3 = toXY(pts[2][0], pts[2][1]);
+					if (idx === 0) ctx.moveTo(p1[0], p1[1]);
+					else if (Math.hypot(p1[0] - lastXY[0], p1[1] - lastXY[1]) > 1e-4) ctx.lineTo(p1[0], p1[1]);
+				} else if (pts.length === 2) {
+					p1 = lastXY;
+					p2 = toXY(pts[0][0], pts[0][1]);
+					p3 = toXY(pts[1][0], pts[1][1]);
+					if (idx === 0) ctx.moveTo(p1[0], p1[1]);
+				} else {
+					return;
+				}
+				const ctrl = computeArc3Controls(p1, p2, p3, pt);
+				if (ctrl) {
+					ctx.bezierCurveTo(ctrl.c1a[0], ctrl.c1a[1], ctrl.c1b[0], ctrl.c1b[1], p2[0], p2[1]);
+					ctx.bezierCurveTo(ctrl.c2a[0], ctrl.c2a[1], ctrl.c2b[0], ctrl.c2b[1], p3[0], p3[1]);
+				} else {
+					ctx.lineTo(p2[0], p2[1]);
+					ctx.lineTo(p3[0], p3[1]);
+				}
+				lastXY = p3;
 			} else if (pt && Array.isArray(pt.q)) {
 				if (idx === 0) ctx.moveTo(cx, cy);
 				const [cpx, cpy] = toXY(pt.q[0], pt.q[1]);
-				const [ex, ey] = toXY(pt.q[2], pt.q[3]);
-				ctx.quadraticCurveTo(cpx, cpy, ex, ey);
+				const exy = toXY(pt.q[2], pt.q[3]);
+				ctx.quadraticCurveTo(cpx, cpy, exy[0], exy[1]);
+				lastXY = exy;
 			} else if (pt && Array.isArray(pt.c)) {
 				if (idx === 0) ctx.moveTo(cx, cy);
 				const [c1x, c1y] = toXY(pt.c[0], pt.c[1]);
 				const [c2x, c2y] = toXY(pt.c[2], pt.c[3]);
-				const [ex, ey] = toXY(pt.c[4], pt.c[5]);
-				ctx.bezierCurveTo(c1x, c1y, c2x, c2y, ex, ey);
+				const exy = toXY(pt.c[4], pt.c[5]);
+				ctx.bezierCurveTo(c1x, c1y, c2x, c2y, exy[0], exy[1]);
+				lastXY = exy;
 			}
 		});
 		ctx.closePath();
