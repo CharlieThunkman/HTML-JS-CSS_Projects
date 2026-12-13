@@ -1,6 +1,7 @@
 {
   "name": "Extra Shape Parts",
-  "description": "Adds Gear (E), Cross (K), Diamond (D), Dome (M), Wedge (T), Leaf (L), Flower (B), Sawblade (Z), Bar (I), and Dot (D) shapes. Mod published by R10t",
+  "author": "R10t",
+  "description": "Adds Gear (E), Cross (K), Diamond (D), Dome (M), Wedge (T), Leaf (L), Flower (B), Sawblade (Z), Bar (I), and Dot (D) shapes.",
   "shapes": {
     "E": {
       "name": "Gear",
