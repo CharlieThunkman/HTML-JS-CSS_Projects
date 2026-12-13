@@ -1,0 +1,18 @@
+{
+  "name": "Example Extra Colors",
+  "description": "Adds Orange (o), Pink (p), and Lime (l) colors.",
+  "colors": {
+    "o": {
+      "name": "Orange",
+      "hex": "#ff8c1a"
+    },
+    "p": {
+      "name": "Pink",
+      "hex": "#ff5cad"
+    },
+    "l": {
+      "name": "Lime",
+      "hex": "#a6ff3b"
+    }
+  }
+}

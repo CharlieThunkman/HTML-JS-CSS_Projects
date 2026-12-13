@@ -1,0 +1,43 @@
+{
+  "name": "Example Custom Shapes",
+  "description": "Adds Diamond (D), Crystal Diamond (d), Arrow (A), and Orb (O) shapes.",
+  "shapes": {
+    "D": {
+      "name": "Diamond",
+      "points": [
+        [0, 0],
+        [0.15, 0.65],
+        [0.5, 1.15],
+        [0.85, 0.65]
+      ]
+    },
+    "d": {
+      "name": "Crystal Diamond",
+      "crystal": true,
+      "points": [
+        [0, 0],
+        [0.15, 0.65],
+        [0.5, 1.15],
+        [0.85, 0.65]
+      ]
+    },
+    "A": {
+      "name": "Arrow",
+      "points": [
+        [0, 0],
+        [0.32, 0.72],
+        [0.15, 0.72],
+        [0.5, 1.18],
+        [0.85, 0.72],
+        [0.68, 0.72]
+      ]
+    },
+    "O": {
+      "name": "Orb",
+      "type": "circle",
+      "t": 0.5,
+      "r": 0.62,
+      "radius": 0.24
+    }
+  }
+}
