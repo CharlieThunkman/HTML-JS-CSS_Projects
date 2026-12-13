@@ -1,6 +1,6 @@
 {
   "name": "Example Custom Shapes",
-  "description": "Adds Diamond (D), Crystal Diamond (d), Arrow (A), and Orb (O) shapes.",
+  "description": "Adds Diamond (D), Crystal Diamond (d), Arrow (A), Orb (O), and Mushroom (M) shapes.",
   "shapes": {
     "D": {
       "name": "Diamond",
@@ -38,6 +38,14 @@
       "t": 0.5,
       "r": 0.62,
       "radius": 0.24
+    },
+    "M": {
+      "name": "Mushroom",
+      "points": [
+        [0, 0],
+        { "arc3": [[0.20, 0.56], [0.5, 1.0]] },
+        { "arc3": [[0.80, 0.56], [1.0, 0]], "alpha": 1.2 }
+      ]
     }
   }
 }
