@@ -23,6 +23,12 @@
 	.mod-chip.mod-error { border-color: #ff5555; color: #ff9e9e; cursor: default; }
 	.mod-meta { color: #8b949e; font-size: 11px; font-family: monospace; }
 	.mods-empty { color: #8b949e; font-size: 12px; line-height: 1.4; }
+	.mod-open-link { color: #8b949e; text-decoration: none; font-size: 12px; line-height: 1; padding: 2px 3px; border-radius: 3px; }
+	.mod-open-link:hover { color: #58a6ff; background: rgba(88, 166, 255, 0.14); }
+	.mod-tooltip { display: none; position: fixed; z-index: 30; min-width: 230px; max-width: 340px; padding: 8px 10px; background: #16181e; color: #d0d7de; border: 1px solid #444c5c; border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,0.6); font-size: 12px; line-height: 1.45; white-space: normal; pointer-events: none; margin: 40px 20px 0; align-self: normal;}
+	.mod-chip:hover .mod-tooltip, .mod-chip:focus-within .mod-tooltip { display: block; }
+	.mod-tooltip-author { color: #fff; font-weight: 700; }
+	.mod-tooltip-hint { margin-top: 4px; color: #58a6ff; font-size: 11px; }
 
 	/* (A) Widest default: t1 - canvas - t2 */
 	.workspace { display: grid; grid-template-columns: minmax(310px, 1fr) auto minmax(378px, 1fr); grid-template-areas: "t1 canvas t2"; gap: 24px; align-items: start; justify-items: center; margin-top: 15px; width: 100%; }
@@ -706,6 +712,19 @@ function initSummaryTabs() {
 	});
 }
 
+function appendTooltipLine(container, text, bold = false, className = '') {
+	const line = document.createElement('div');
+	if (className) line.className = className;
+	if (bold) {
+		const strong = document.createElement('strong');
+		strong.textContent = text;
+		line.appendChild(strong);
+	} else {
+		line.textContent = text;
+	}
+	container.appendChild(line);
+}
+
 function renderModsPanel(note = '') {
 	const listEl = document.getElementById('mods-list');
 	const statusEl = document.getElementById('mods-status');
@@ -729,13 +748,12 @@ function renderModsPanel(note = '') {
 
 		const shapeKeys = Object.keys(mod.shapes);
 		const colorKeys = Object.keys(mod.colors);
-		const tooltipParts = [];
-		if (mod.description) tooltipParts.push(mod.description);
-		tooltipParts.push(`File: ${mod.filename}`);
-		if (shapeKeys.length) tooltipParts.push(`Shapes: ${shapeKeys.join(', ')}`);
-		if (colorKeys.length) tooltipParts.push(`Colors: ${colorKeys.join(', ')}`);
-		if (mod.error) tooltipParts.push(`Error: ${mod.error}`);
-		label.title = tooltipParts.join('\n');
+		if (mod.sourceUrl) {
+			label.addEventListener('contextmenu', (e) => {
+				e.preventDefault();
+				window.open(mod.sourceUrl, '_blank', 'noopener,noreferrer');
+			});
+		}
 
 		const checkbox = document.createElement('input');
 		checkbox.type = 'checkbox';
@@ -760,29 +778,71 @@ function renderModsPanel(note = '') {
 		label.appendChild(checkbox);
 		label.appendChild(nameSpan);
 		label.appendChild(metaSpan);
+		
+		if (mod.sourceUrl) {
+			const openLink = document.createElement('a');
+			openLink.className = 'mod-open-link';
+			openLink.href = mod.sourceUrl;
+			openLink.target = '_blank';
+			openLink.rel = 'noopener noreferrer';
+			openLink.textContent = '↗';
+			openLink.setAttribute('aria-label', `Open ${mod.filename} in new tab`);
+			openLink.addEventListener('click', (e) => {
+				e.stopPropagation();
+			});
+			label.appendChild(openLink);
+		}
+		const tooltip = document.createElement('div');
+		tooltip.className = 'mod-tooltip';
+		tooltip.setAttribute('role', 'tooltip');
+		if (mod.author) {
+			appendTooltipLine(tooltip, `Author: ${mod.author}`, true, 'mod-tooltip-author');
+		}
+		if (mod.description) {
+			appendTooltipLine(tooltip, mod.description);
+		}
+		appendTooltipLine(tooltip, `File: ${mod.filename}`);
+		if (shapeKeys.length) appendTooltipLine(tooltip, `Shapes: ${shapeKeys.join(', ')}`);
+		if (colorKeys.length) appendTooltipLine(tooltip, `Colors: ${colorKeys.join(', ')}`);
+		if (mod.error) appendTooltipLine(tooltip, `Error: ${mod.error}`);
+		if (mod.sourceUrl) {
+			appendTooltipLine(tooltip, 'Right-click or click ↗ to open JSON in new tab', false, 'mod-tooltip-hint');
+		}
+		label.appendChild(tooltip);
+		
 		listEl.appendChild(label);
 	});
 }
 
-function upsertMod(filename, data, error = null) {
+function upsertMod(filename, data, error = null, sourceUrl = null, isBlobUrl = false) {
 	const existingIdx = loadedMods.findIndex((m) => m.filename === filename);
+	if (existingIdx >= 0 && loadedMods[existingIdx].isBlobUrl && loadedMods[existingIdx].sourceUrl) {
+		URL.revokeObjectURL(loadedMods[existingIdx].sourceUrl);
+	}
+
 	const entry = error
 		? {
 			filename,
 			name: filename,
+			author: '',
 			description: '',
 			enabled: false,
 			shapes: {},
 			colors: {},
+			sourceUrl,
+			isBlobUrl,
 			error
 		}
 		: {
 			filename,
 			name: data.name || filename.replace(/\.json$/i, ''),
+			author: data.author ? String(data.author).trim() : '',
 			description: data.description || '',
 			enabled: data.enabled !== false,
 			shapes: normalizeModShapes(data.shapes),
 			colors: normalizeModColors(data.colors),
+			sourceUrl,
+			isBlobUrl,
 			error: null
 		};
 
@@ -851,13 +911,14 @@ async function loadModsFromDirectory() {
 	}
 
 	await Promise.all(filenames.map(async (filename) => {
+		const modUrl = new URL(`${MODS_DIR}/${encodeURIComponent(filename)}`, window.location.href).href;
 		try {
-			const res = await fetch(`${MODS_DIR}/${encodeURIComponent(filename)}`, { cache: 'no-store' });
+			const res = await fetch(modUrl, { cache: 'no-store' });
 			if (!res.ok) throw new Error(`HTTP ${res.status}`);
 			const data = await res.json();
-			upsertMod(filename, data);
+			upsertMod(filename, data, null, modUrl, false);
 		} catch (err) {
-			upsertMod(filename, null, err.message);
+			upsertMod(filename, null, err.message, modUrl, false);
 		}
 	}));
 
@@ -870,11 +931,13 @@ document.getElementById('mod-file-input').addEventListener('change', async (e) =
 	const files = Array.from(e.target.files || []);
 	for (const file of files) {
 		if (!/\.json$/i.test(file.name) || file.name.toLowerCase() === 'manifest.json') continue;
+		const text = await file.text();
+		const blobUrl = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
 		try {
-			const data = JSON.parse(await file.text());
-			upsertMod(file.name, data);
+			const data = JSON.parse(text);
+			upsertMod(file.name, data, null, blobUrl, true);
 		} catch (err) {
-			upsertMod(file.name, null, err.message);
+			upsertMod(file.name, null, err.message, blobUrl, true);
 		}
 	}
 	e.target.value = '';
