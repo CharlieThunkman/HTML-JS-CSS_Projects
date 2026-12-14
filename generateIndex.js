@@ -2,8 +2,8 @@ const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
 
-const ALLOWED_EXTENSIONS = ['.html', '.htm', '.pdf', '.png', '.jpg', '.jpeg', '.md', '.txt'];
-const BYPASS_FOLDERS = ['bypass', 'node_modules', '.git'];
+const ALLOWED_EXTENSIONS = ['.html', '.htm', '.pdf', '.png', '.jpg', '.jpeg', '.md', '.txt', '.json'];
+const BYPASS_FOLDERS = ['bypass', 'node_modules', '.git', '.github'];
 
 function getGitDate(filePath) {
     try {
@@ -132,7 +132,8 @@ const rootHTML = `
     <title>Server Map & Debugger</title>
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <style>
-        body { font-family: 'Segoe UI', system-ui, sans-serif; padding: 40px; background: #f1f5f9; color: #1e293b; }
+        body { font-family: 'Segoe UI', system-ui, sans-serif; padding: 10px; background: #f1f5f9; color: #1e293b; }
+        h1 { margin-block: 0px; }
         .tree-container { background: white; padding: 30px; border-radius: 12px; border: 1px solid #e2e8f0; }
         ul { list-style-type: none; padding-left: 20px; }
         li { margin: 8px 0; }
