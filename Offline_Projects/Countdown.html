@@ -38,14 +38,43 @@
 			min-height: 100vh;
 			font-family: 'Inter', system-ui, -apple-system, sans-serif;
 			color: var(--ui-text);
+		}
+
+		html {
+			background-color: transparent;
+		}
+
+		body {
+			position: relative;
+			z-index: 0;
 			background-color: var(--resolved-bg, rgba(6, 96, 0, 0.31));
 			transition: background-color 0.25s ease;
+		}
+
+		.bg-media-layer {
+			position: fixed;
+			inset: 0;
+			z-index: -1;
+			overflow: hidden;
+			pointer-events: none;
+		}
+
+		.bg-media-layer img,
+		.bg-media-layer video {
+			width: 100%;
+			height: 100%;
+			display: block;
+			object-fit: var(--bg-media-fit, cover);
+			opacity: var(--bg-media-opacity, 1);
+			transition: opacity 0.25s ease;
 		}
 
 		/* Two-column layout: countdowns on left, reserved controls panel on right.
 			 The controls panel fades out via opacity/visibility instead of display:none
 			 so hiding/showing NEVER shifts or blocks active countdowns. */
 		.app-layout {
+			position: relative;
+			z-index: 1;
 			display: grid;
 			grid-template-columns: minmax(0, 1fr) var(--panel-width);
 			min-height: 100vh;
@@ -457,9 +486,17 @@
 			color: var(--ui-text);
 			font-weight: 600;
 		}
+
+		.media-status {
+			font-size: 11px;
+			color: var(--ui-muted);
+			margin: 6px 0 8px 0;
+			word-break: break-word;
+		}
 	</style>
 </head>
 <body>
+	<div class="bg-media-layer" id="bgMediaLayer" aria-hidden="true"></div>
 	<div class="app-layout">
 		<main class="timers-container" id="timersContainer" aria-live="polite"></main>
 
@@ -605,6 +642,47 @@
 				<div class="btn-row">
 					<button class="btn btn-secondary" id="resetStyleBtn" type="button">Reset Style Defaults</button>
 				</div>
+
+				<hr class="divider" />
+
+				<div class="field">
+					<label>Background Image / Video</label>
+					<p class="help-text">
+						Stored in IndexedDB so even large videos persist across browser refreshes when allowed by browser storage limits.
+						Adjust <strong>Background Opacity</strong> above to tint/dim the media.
+					</p>
+					<div class="btn-row">
+						<button class="btn btn-primary" id="uploadBgMediaBtn" type="button">Upload Image / Video</button>
+						<input type="file" id="uploadBgMediaFile" accept="image/*,video/*" hidden />
+						<button class="btn btn-danger" id="clearBgMediaBtn" type="button">Clear</button>
+					</div>
+					<div class="media-status" id="bgMediaStatus">No background media loaded.</div>
+				</div>
+
+				<div class="row-2">
+					<div class="field">
+						<label for="bgMediaFit">Media Fit</label>
+						<select id="bgMediaFit">
+							<option value="cover">Cover (Fill Screen)</option>
+							<option value="contain">Contain (Fit Inside)</option>
+							<option value="fill">Stretch</option>
+						</select>
+					</div>
+					<div class="field">
+						<label for="bgMediaOpacity">Media Opacity <span class="range-val" id="bgMediaOpacityVal">100%</span></label>
+						<input type="range" id="bgMediaOpacity" min="0" max="100" value="100" style="width:100%;" />
+					</div>
+				</div>
+
+				<label class="checkbox-row">
+					<input type="checkbox" id="bgVideoLoop" checked />
+					Loop background video
+				</label>
+
+				<label class="checkbox-row">
+					<input type="checkbox" id="bgVideoMuted" checked />
+					Mute background video (recommended for autoplay)
+				</label>
 			</section>
 
 			<!-- TAB 3: BEHAVIOR -->
@@ -678,7 +756,11 @@
 				fadeDelaySec: 8,
 				autoHideDelaySec: 5,
 				enableAutoHide: true,
-				showMeta: true
+				showMeta: true,
+				bgMediaFit: 'cover',
+				bgMediaOpacity: 1,
+				bgVideoLoop: true,
+				bgVideoMuted: true
 			};
 
 			// Default preset catalog (mirrors your legacy presets.js structure)
@@ -709,6 +791,8 @@
 
 			// --- DOM references ---
 			const timersContainer = document.getElementById('timersContainer');
+			const bgMediaLayer = document.getElementById('bgMediaLayer');
+			const bgMediaStatus = document.getElementById('bgMediaStatus');
 			const controlsPanel = document.getElementById('controlsPanel');
 			const timersStatus = document.getElementById('timersStatus');
 			const presetPickerList = document.getElementById('presetPickerList');
@@ -737,7 +821,12 @@
 				fadeDelay: document.getElementById('fadeDelay'),
 				autoHideDelay: document.getElementById('autoHideDelay'),
 				enableAutoHide: document.getElementById('enableAutoHide'),
-				showMeta: document.getElementById('showMeta')
+				showMeta: document.getElementById('showMeta'),
+				bgMediaFit: document.getElementById('bgMediaFit'),
+				bgMediaOpacity: document.getElementById('bgMediaOpacity'),
+				bgMediaOpacityVal: document.getElementById('bgMediaOpacityVal'),
+				bgVideoLoop: document.getElementById('bgVideoLoop'),
+				bgVideoMuted: document.getElementById('bgVideoMuted')
 			};
 
 			// --- Utilities ---
@@ -885,6 +974,15 @@
 				);
 				root.style.setProperty('--label-size', `${prefs.labelSize}px`);
 				root.style.setProperty('--timer-size', `${prefs.timerSize}px`);
+				root.style.setProperty('--bg-media-fit', prefs.bgMediaFit || 'cover');
+				root.style.setProperty('--bg-media-opacity', String(prefs.bgMediaOpacity ?? 1));
+
+				// Sync live video attributes if a video background is mounted
+				const bgVideo = bgMediaLayer.querySelector('video');
+				if (bgVideo) {
+					bgVideo.loop = !!prefs.bgVideoLoop;
+					bgVideo.muted = !!prefs.bgVideoMuted;
+				}
 
 				// Sync inputs
 				inputs.labelColor.value = prefs.labelColor;
@@ -903,6 +1001,11 @@
 				inputs.autoHideDelay.value = prefs.autoHideDelaySec;
 				inputs.enableAutoHide.checked = !!prefs.enableAutoHide;
 				inputs.showMeta.checked = !!prefs.showMeta;
+				inputs.bgMediaFit.value = prefs.bgMediaFit || 'cover';
+				inputs.bgMediaOpacity.value = Math.round((prefs.bgMediaOpacity ?? 1) * 100);
+				inputs.bgMediaOpacityVal.textContent = `${Math.round((prefs.bgMediaOpacity ?? 1) * 100)}%`;
+				inputs.bgVideoLoop.checked = !!prefs.bgVideoLoop;
+				inputs.bgVideoMuted.checked = !!prefs.bgVideoMuted;
 
 				resetIdleTimer();
 				renderTimers();
@@ -1395,6 +1498,182 @@
 			bindPref(inputs.autoHideDelay, 'autoHideDelaySec', (v) => Math.max(1, Number(v) || 5));
 			bindPref(inputs.enableAutoHide, 'enableAutoHide', (v) => !!v, 'change');
 			bindPref(inputs.showMeta, 'showMeta', (v) => !!v, 'change');
+			bindPref(inputs.bgMediaFit, 'bgMediaFit', (v) => v, 'change');
+			bindPref(inputs.bgMediaOpacity, 'bgMediaOpacity', (v) => Math.max(0, Math.min(1, Number(v) / 100)));
+			bindPref(inputs.bgVideoLoop, 'bgVideoLoop', (v) => !!v, 'change');
+			bindPref(inputs.bgVideoMuted, 'bgVideoMuted', (v) => !!v, 'change');
+
+			// --- Background Image / Video (IndexedDB persistence) ---
+			const MEDIA_DB_NAME = 'countdown_v2_media';
+			const MEDIA_STORE_NAME = 'background';
+			const MEDIA_KEY = 'active_bg';
+			let currentBgObjectUrl = null;
+
+			function openMediaDB() {
+				return new Promise((resolve, reject) => {
+					if (!window.indexedDB) {
+						reject(new Error('IndexedDB unavailable'));
+						return;
+					}
+					const req = indexedDB.open(MEDIA_DB_NAME, 1);
+					req.onupgradeneeded = () => {
+						const db = req.result;
+						if (!db.objectStoreNames.contains(MEDIA_STORE_NAME)) {
+							db.createObjectStore(MEDIA_STORE_NAME);
+						}
+					};
+					req.onsuccess = () => resolve(req.result);
+					req.onerror = () => reject(req.error || new Error('Failed to open IndexedDB'));
+				});
+			}
+
+			async function saveBgMediaToDB(record) {
+				const db = await openMediaDB();
+				return new Promise((resolve, reject) => {
+					const tx = db.transaction(MEDIA_STORE_NAME, 'readwrite');
+					tx.objectStore(MEDIA_STORE_NAME).put(record, MEDIA_KEY);
+					tx.oncomplete = () => {
+						db.close();
+						resolve();
+					};
+					tx.onerror = () => {
+						db.close();
+						reject(tx.error || new Error('Failed to save media'));
+					};
+				});
+			}
+
+			async function loadBgMediaFromDB() {
+				const db = await openMediaDB();
+				return new Promise((resolve, reject) => {
+					const tx = db.transaction(MEDIA_STORE_NAME, 'readonly');
+					const req = tx.objectStore(MEDIA_STORE_NAME).get(MEDIA_KEY);
+					req.onsuccess = () => {
+						db.close();
+						resolve(req.result || null);
+					};
+					req.onerror = () => {
+						db.close();
+						reject(req.error || new Error('Failed to load media'));
+					};
+				});
+			}
+
+			async function clearBgMediaFromDB() {
+				const db = await openMediaDB();
+				return new Promise((resolve, reject) => {
+					const tx = db.transaction(MEDIA_STORE_NAME, 'readwrite');
+					tx.objectStore(MEDIA_STORE_NAME).delete(MEDIA_KEY);
+					tx.oncomplete = () => {
+						db.close();
+						resolve();
+					};
+					tx.onerror = () => {
+						db.close();
+						reject(tx.error || new Error('Failed to clear media'));
+					};
+				});
+			}
+
+			function formatFileSize(bytes) {
+				if (!Number.isFinite(bytes)) return '';
+				if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+				return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+			}
+
+			function mountBgMedia(blob, meta, persistedNote = '') {
+				if (currentBgObjectUrl) {
+					URL.revokeObjectURL(currentBgObjectUrl);
+					currentBgObjectUrl = null;
+				}
+				bgMediaLayer.innerHTML = '';
+
+				if (!blob) {
+					bgMediaStatus.textContent = 'No background media loaded.';
+					return;
+				}
+
+				const url = URL.createObjectURL(blob);
+				currentBgObjectUrl = url;
+				const isVideo = (meta.type || blob.type || '').startsWith('video/');
+
+				if (isVideo) {
+					const video = document.createElement('video');
+					video.src = url;
+					video.autoplay = true;
+					video.playsInline = true;
+					video.loop = !!prefs.bgVideoLoop;
+					video.muted = !!prefs.bgVideoMuted;
+					video.play().catch(() => {
+						// Fallback if browser blocks unmuted autoplay
+						video.muted = true;
+						video.play().catch(() => {});
+					});
+					bgMediaLayer.appendChild(video);
+				} else {
+					const img = document.createElement('img');
+					img.src = url;
+					img.alt = '';
+					bgMediaLayer.appendChild(img);
+				}
+
+				const sizeText = formatFileSize(blob.size);
+				const kind = isVideo ? 'Video' : 'Image';
+				const note = persistedNote ? ` (${persistedNote})` : '';
+				bgMediaStatus.textContent = `${kind}: ${meta.name || 'background'}${sizeText ? ` • ${sizeText}` : ''}${note}`;
+			}
+
+			document.getElementById('uploadBgMediaBtn').addEventListener('click', () => {
+				document.getElementById('uploadBgMediaFile').click();
+			});
+
+			document.getElementById('uploadBgMediaFile').addEventListener('change', async (e) => {
+				const file = e.target.files[0];
+				if (!file) return;
+
+				if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) {
+					bgMediaStatus.textContent = 'Please select a valid image or video file.';
+					e.target.value = '';
+					return;
+				}
+
+				const record = {
+					blob: file,
+					name: file.name,
+					type: file.type,
+					savedAt: Date.now()
+				};
+
+				try {
+					await saveBgMediaToDB(record);
+					mountBgMedia(file, record, 'saved in IndexedDB');
+				} catch (err) {
+					// Still display for current session even if browser quota/storage denies saving
+					mountBgMedia(file, record, 'session only — browser storage full or unavailable');
+				}
+
+				e.target.value = '';
+			});
+
+			document.getElementById('clearBgMediaBtn').addEventListener('click', async () => {
+				mountBgMedia(null, {});
+				try {
+					await clearBgMediaFromDB();
+				} catch {
+					// ignore if DB unavailable
+				}
+			});
+
+			async function restoreBgMedia() {
+				try {
+					const record = await loadBgMediaFromDB();
+					if (record && record.blob) {
+						mountBgMedia(record.blob, record, 'saved in IndexedDB');
+					}
+				} catch {
+					// IndexedDB unavailable; leave empty
+				}
+			}
 
 			document.getElementById('resetStyleBtn').addEventListener('click', () => {
 				prefs = {
@@ -1453,6 +1732,7 @@
 			// --- Init ---
 			applyPrefs();
 			renderPresetPicker();
+			restoreBgMedia();
 			setInterval(renderTimers, 250);
 		})();
 	</script>
