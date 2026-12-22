@@ -1,0 +1,1460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Countdown Timer</title>
+	<link rel="shortcut icon" type="image/png" href="Countdown/clock.png"/>
+	<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Neonderthaw&family=JetBrains+Mono:wght@500;700&family=Inter:wght@400;600;700&display=swap" />
+	<style>	
+		:root {
+			--bg-color: #066000;
+			--bg-alpha: 0.31;
+			--timer-color: #00ff00;
+			--label-color: #ffa500;
+			--finished-color: #ff6b6b;
+			--timer-font: 'Neonderthaw', cursive, sans-serif;
+			--label-font: 'Algerian', 'Impact', serif;
+			--timer-size: 48px;
+			--label-size: 32px;
+			--card-width: 600px;
+			--panel-width: 340px;
+			--ui-surface: rgba(15, 23, 18, 0.92);
+			--ui-border: rgba(255, 255, 255, 0.14);
+			--ui-text: #f0f4f1;
+			--ui-muted: #9eb0a3;
+			--ui-accent: #4caf50;
+			--ui-accent-hover: #45a049;
+			--ui-danger: #d9534f;
+		}
+
+		* {
+			box-sizing: border-box;
+		}
+
+		html, body {
+			margin: 0;
+			padding: 0;
+			min-height: 100vh;
+			font-family: 'Inter', system-ui, -apple-system, sans-serif;
+			color: var(--ui-text);
+			background-color: var(--resolved-bg, rgba(6, 96, 0, 0.31));
+			transition: background-color 0.25s ease;
+		}
+
+		/* Two-column layout: countdowns on left, reserved controls panel on right.
+			 The controls panel fades out via opacity/visibility instead of display:none
+			 so hiding/showing NEVER shifts or blocks active countdowns. */
+		.app-layout {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) var(--panel-width);
+			min-height: 100vh;
+			gap: 20px;
+			padding: 16px;
+			align-items: start;
+		}
+
+		@media (max-width: 820px) {
+			.app-layout {
+				grid-template-columns: 1fr;
+			}
+			.controls-panel {
+				position: static !important;
+			}
+		}
+
+		/* Active countdowns stack (legacy / iFrame style) */
+		.timers-container {
+			display: flex;
+			flex-direction: column;
+			align-items: flex-start;
+			gap: 10px;
+			padding: 4px;
+		}
+
+		.timer-item {
+			width: 100%;
+			max-width: var(--card-width);
+			min-height: 80px;
+			padding: 4px 8px 8px 8px;
+			background: transparent;
+			border: 0;
+			position: relative;
+			opacity: 1;
+			transform: translateY(0);
+			transition: opacity 2s ease, transform 2s ease;
+		}
+
+		.timer-item.fading-out {
+			opacity: 0;
+			transform: translateY(-0px);
+			pointer-events: none;
+		}
+
+		.timer-header {
+			display: flex;
+			align-items: baseline;
+			justify-content: space-between;
+			gap: 8px;
+		}
+
+		.ct2 {
+			font-family: var(--label-font);
+			color: var(--label-color);
+			font-size: var(--label-size);
+			font-weight: 600;
+			line-height: 1.1;
+			margin: 0;
+			padding: 0;
+			word-break: break-word;
+		}
+
+		.ct1 {
+			font-family: var(--timer-font);
+			color: var(--timer-color);
+			font-size: var(--timer-size);
+			font-weight: 600;
+			line-height: 1.15;
+			margin: 2px 0 0 4px;
+			padding: 0;
+			font-variant-numeric: tabular-nums;
+			white-space: nowrap;
+		}
+
+		.ct1.finished {
+			color: var(--finished-color);
+		}
+
+		.timer-meta {
+			display: flex;
+			align-items: center;
+			gap: 6px;
+			margin-top: 2px;
+			font-size: 11px;
+			color: rgba(255, 255, 255, 0.72);
+			transition: opacity 0.45s ease;
+		}
+
+		.timer-meta .badge {
+			padding: 1px 6px;
+			border-radius: 999px;
+			background: rgba(0, 0, 0, 0.35);
+			border: 1px solid rgba(255, 255, 255, 0.16);
+			font-size: 10px;
+			letter-spacing: 0.02em;
+		}
+
+		.timer-actions {
+			display: inline-flex;
+			gap: 4px;
+			margin-left: auto;
+			transition: opacity 0.45s ease;
+		}
+
+		.timer-action-btn {
+			background: rgba(0, 0, 0, 0.45);
+			color: #fff;
+			border: 1px solid rgba(255, 255, 255, 0.25);
+			border-radius: 4px;
+			padding: 2px 7px;
+			font-size: 11px;
+			cursor: pointer;
+		}
+
+		.timer-action-btn:hover {
+			background: rgba(0, 0, 0, 0.75);
+		}
+
+		.timer-action-btn.delete:hover {
+			background: var(--ui-danger);
+			border-color: var(--ui-danger);
+		}
+
+		.empty-state {
+			max-width: var(--card-width);
+			padding: 16px;
+			border: 1px dashed rgba(255, 255, 255, 0.3);
+			border-radius: 8px;
+			color: rgba(255, 255, 255, 0.8);
+			font-size: 14px;
+			background: rgba(0, 0, 0, 0.2);
+		}
+
+		/* Autohide behavior: fade controls & per-timer action buttons without moving layout */
+		.controls-panel {
+			position: sticky;
+			top: 16px;
+			background: var(--ui-surface);
+			border: 1px solid var(--ui-border);
+			border-radius: 10px;
+			padding: 14px;
+			max-height: calc(100vh - 32px);
+			overflow-y: auto;
+			box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+			opacity: 1;
+			visibility: visible;
+			transition: opacity 1s ease, visibility .55s ease;
+		}
+
+		body.idle .controls-panel,
+		body.idle .timer-actions,
+		body.idle .timer-meta {
+			opacity: 0;
+			visibility: hidden;
+			pointer-events: none;
+		}
+
+		.panel-header {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			margin-bottom: 10px;
+			padding-bottom: 8px;
+			border-bottom: 1px solid var(--ui-border);
+		}
+
+		.panel-header h2 {
+			margin: 0;
+			font-size: 14px;
+			font-weight: 700;
+			letter-spacing: 0.02em;
+		}
+
+		.idle-hint {
+			font-size: 11px;
+			color: var(--ui-muted);
+		}
+
+		.tabs {
+			display: grid;
+			grid-template-columns: repeat(3, 1fr);
+			gap: 4px;
+			margin-bottom: 12px;
+			background: rgba(255, 255, 255, 0.05);
+			padding: 3px;
+			border-radius: 6px;
+		}
+
+		.tab-btn {
+			background: transparent;
+			color: var(--ui-muted);
+			border: 0;
+			border-radius: 4px;
+			padding: 6px 4px;
+			font-size: 12px;
+			font-weight: 600;
+			cursor: pointer;
+			transition: background 0.15s ease, color 0.15s ease;
+		}
+
+		.tab-btn.active {
+			background: var(--ui-accent);
+			color: #fff;
+		}
+
+		.tab-pane {
+			display: none;
+		}
+
+		.tab-pane.active {
+			display: block;
+		}
+
+		.field {
+			margin-bottom: 10px;
+		}
+
+		.field label {
+			display: block;
+			font-size: 11px;
+			font-weight: 600;
+			color: var(--ui-muted);
+			margin-bottom: 4px;
+		}
+
+		.field input[type="text"],
+		.field input[type="number"],
+		.field input[type="datetime-local"],
+		.field select,
+		.field textarea {
+			width: 100%;
+			padding: 6px 8px;
+			border-radius: 5px;
+			border: 1px solid var(--ui-border);
+			background: rgba(255, 255, 255, 0.08);
+			color: var(--ui-text);
+			font-size: 13px;
+			font-family: inherit;
+		}
+
+		.field select option {
+			background: #141c17;
+			color: #f0f4f1;
+		}
+
+		.field input[type="color"] {
+			width: 100%;
+			height: 32px;
+			padding: 2px;
+			border-radius: 5px;
+			border: 1px solid var(--ui-border);
+			background: rgba(255, 255, 255, 0.08);
+			cursor: pointer;
+		}
+
+		.row-2 {
+			display: grid;
+			grid-template-columns: 1fr 1fr;
+			gap: 8px;
+		}
+
+		.row-4 {
+			display: grid;
+			grid-template-columns: repeat(4, 1fr);
+			gap: 6px;
+		}
+
+		.checkbox-row {
+			display: flex;
+			align-items: center;
+			gap: 8px;
+			font-size: 12px;
+			color: var(--ui-text);
+			margin-bottom: 8px;
+		}
+
+		.checkbox-row input[type="checkbox"] {
+			accent-color: var(--ui-accent);
+		}
+
+		.divider {
+			border: 0;
+			border-top: 1px solid var(--ui-border);
+			margin: 12px 0;
+		}
+
+		.btn-row {
+			display: flex;
+			gap: 6px;
+			flex-wrap: wrap;
+		}
+
+		.btn {
+			flex: 1 1 auto;
+			padding: 8px 10px;
+			border-radius: 5px;
+			border: 1px solid transparent;
+			font-size: 12px;
+			font-weight: 600;
+			cursor: pointer;
+			transition: background 0.15s ease, opacity 0.15s ease;
+		}
+
+		.btn-primary {
+			background: var(--ui-accent);
+			color: #fff;
+		}
+
+		.btn-primary:hover {
+			background: var(--ui-accent-hover);
+		}
+
+		.btn-secondary {
+			background: rgba(255, 255, 255, 0.1);
+			color: var(--ui-text);
+			border-color: var(--ui-border);
+		}
+
+		.btn-secondary:hover {
+			background: rgba(255, 255, 255, 0.18);
+		}
+
+		.btn-danger {
+			background: rgba(217, 83, 79, 0.2);
+			color: #ff9f9c;
+			border-color: rgba(217, 83, 79, 0.5);
+		}
+
+		.btn-danger:hover {
+			background: var(--ui-danger);
+			color: #fff;
+		}
+
+		.preset-picker-list {
+			display: flex;
+			flex-direction: column;
+			gap: 6px;
+			max-height: 220px;
+			overflow-y: auto;
+			margin-bottom: 10px;
+		}
+
+		.preset-chip {
+			display: flex;
+			justify-content: space-between;
+			align-items: center;
+			gap: 8px;
+			padding: 7px 9px;
+			border-radius: 6px;
+			background: rgba(255, 255, 255, 0.06);
+			border: 1px solid var(--ui-border);
+			font-size: 12px;
+		}
+
+		.preset-chip-info {
+			min-width: 0;
+		}
+
+		.preset-chip-title {
+			font-weight: 600;
+			white-space: nowrap;
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+
+		.preset-chip-sub {
+			font-size: 10px;
+			color: var(--ui-muted);
+		}
+
+		.status-note {
+			font-size: 11px;
+			color: #a8e6a3;
+			min-height: 16px;
+			margin-top: 6px;
+		}
+
+		.help-text {
+			font-size: 11px;
+			color: var(--ui-muted);
+			line-height: 1.4;
+			margin: 0 0 8px 0;
+		}
+
+		.theme-swatches {
+			display: grid;
+			grid-template-columns: repeat(3, 1fr);
+			gap: 6px;
+			margin-bottom: 10px;
+		}
+
+		.swatch-btn {
+			padding: 6px;
+			border-radius: 5px;
+			border: 1px solid var(--ui-border);
+			background: rgba(255, 255, 255, 0.06);
+			color: var(--ui-text);
+			font-size: 11px;
+			cursor: pointer;
+		}
+
+		.swatch-btn:hover {
+			background: rgba(255, 255, 255, 0.14);
+		}
+
+		.range-val {
+			float: right;
+			color: var(--ui-text);
+			font-weight: 600;
+		}
+	</style>
+</head>
+<body>
+	<div class="app-layout">
+		<main class="timers-container" id="timersContainer" aria-live="polite"></main>
+
+		<aside class="controls-panel" id="controlsPanel" aria-label="Timer Controls">
+			<div class="panel-header">
+				<h2>Timer Controls</h2>
+				<span class="idle-hint" id="idleStatus">Auto-hide on idle</span>
+			</div>
+
+			<div class="tabs" role="tablist">
+				<button class="tab-btn active" data-tab="timersTab" role="tab" aria-selected="true">Timers</button>
+				<button class="tab-btn" data-tab="styleTab" role="tab" aria-selected="false">Style</button>
+				<button class="tab-btn" data-tab="behaviorTab" role="tab" aria-selected="false">Behavior</button>
+			</div>
+
+			<!-- TAB 1: TIMERS & PRESETS -->
+			<section class="tab-pane active" id="timersTab">
+				<div class="field">
+					<label for="newLabel">Label</label>
+					<input type="text" id="newLabel" placeholder="e.g. Church Practice" maxlength="40" />
+				</div>
+
+				<div class="field">
+					<label for="newDate">Target Date &amp; Time</label>
+					<input type="datetime-local" id="newDate" step="1" />
+				</div>
+
+				<div class="field">
+					<label>Or Duration From Now</label>
+					<div class="row-4">
+						<input type="number" id="durDays" min="0" max="3650" placeholder="D" title="Days" />
+						<input type="number" id="durHours" min="0" max="23" placeholder="H" title="Hours" />
+						<input type="number" id="durMinutes" min="0" max="59" placeholder="M" title="Minutes" />
+						<input type="number" id="durSeconds" min="0" max="59" placeholder="S" title="Seconds" />
+					</div>
+				</div>
+
+				<div class="field">
+					<label for="newCycle">Repeat Cycle in Days (optional)</label>
+					<input type="text" id="newCycle" placeholder="e.g. 7 or 2,3,2 or 3,9,9" />
+				</div>
+
+				<div class="btn-row">
+					<button class="btn btn-primary" id="addTimerBtn">Add Countdown</button>
+					<button class="btn btn-secondary" id="clearInputsBtn" type="button">Clear</button>
+				</div>
+
+				<hr class="divider" />
+
+				<div class="field">
+					<label>Quick-Add / Manage Presets</label>
+					<p class="help-text">
+						Compatible with your legacy <code>presets.js</code> format:
+						<code>['Month DD, YYYY HH:mm:ss', 'Label', [repeatDays]]</code>
+					</p>
+					<div class="preset-picker-list" id="presetPickerList"></div>
+					<div class="btn-row">
+						<button class="btn btn-secondary" id="importPresetsBtn" type="button">Import presets.js</button>
+						<input type="file" id="importPresetsFile" accept=".js,.json,.txt" hidden />
+						<button class="btn btn-danger" id="clearAllTimersBtn" type="button">Clear Active</button>
+					</div>
+				</div>
+
+				<div class="status-note" id="timersStatus"></div>
+			</section>
+
+			<!-- TAB 2: STYLE -->
+			<section class="tab-pane" id="styleTab">
+				<div class="field">
+					<label>Quick Themes</label>
+					<div class="theme-swatches">
+						<button class="swatch-btn" data-theme="legacy" type="button">Legacy Lime</button>
+						<button class="swatch-btn" data-theme="transparent" type="button">Transparent</button>
+						<button class="swatch-btn" data-theme="midnight" type="button">Midnight</button>
+					</div>
+				</div>
+
+				<div class="row-2">
+					<div class="field">
+						<label for="labelColor">Label Color</label>
+						<input type="color" id="labelColor" value="#ffa500" />
+					</div>
+					<div class="field">
+						<label for="timerColor">Timer Color</label>
+						<input type="color" id="timerColor" value="#00ff00" />
+					</div>
+				</div>
+
+				<div class="row-2">
+					<div class="field">
+						<label for="finishedColor">Concluded Color</label>
+						<input type="color" id="finishedColor" value="#ff6b6b" />
+					</div>
+					<div class="field">
+						<label for="bgColor">Background Color</label>
+						<input type="color" id="bgColor" value="#066000" />
+					</div>
+				</div>
+
+				<div class="field">
+					<label for="bgAlpha">Background Opacity <span class="range-val" id="bgAlphaVal">31%</span></label>
+					<input type="range" id="bgAlpha" min="0" max="100" value="31" style="width:100%;" />
+				</div>
+
+				<div class="field">
+					<label for="labelFont">Label Font</label>
+					<select id="labelFont">
+						<option value="'Algerian', 'Impact', serif">Algerian (Legacy)</option>
+						<option value="'Neonderthaw', cursive">Neonderthaw</option>
+						<option value="'Inter', system-ui, sans-serif">Inter (Sans)</option>
+						<option value="'JetBrains Mono', monospace">JetBrains Mono</option>
+						<option value="Georgia, serif">Georgia (Serif)</option>
+					</select>
+				</div>
+
+				<div class="field">
+					<label for="timerFont">Timer Font</label>
+					<select id="timerFont">
+						<option value="'Neonderthaw', cursive">Neonderthaw (Legacy)</option>
+						<option value="'Algerian', 'Impact', serif">Algerian</option>
+						<option value="'JetBrains Mono', monospace">JetBrains Mono</option>
+						<option value="'Inter', system-ui, sans-serif">Inter (Sans)</option>
+						<option value="Georgia, serif">Georgia (Serif)</option>
+					</select>
+				</div>
+
+				<div class="field">
+					<label for="customFontInput">Custom Font Override (optional, applies to timer)</label>
+					<input type="text" id="customFontInput" placeholder="e.g. Consolas, monospace" />
+				</div>
+
+				<div class="row-2">
+					<div class="field">
+						<label for="labelSize">Label Size (px)</label>
+						<input type="number" id="labelSize" min="12" max="96" value="32" />
+					</div>
+					<div class="field">
+						<label for="timerSize">Timer Size (px)</label>
+						<input type="number" id="timerSize" min="16" max="128" value="48" />
+					</div>
+				</div>
+
+				<div class="btn-row">
+					<button class="btn btn-secondary" id="resetStyleBtn" type="button">Reset Style Defaults</button>
+				</div>
+			</section>
+
+			<!-- TAB 3: BEHAVIOR -->
+			<section class="tab-pane" id="behaviorTab">
+				<div class="field">
+					<label for="concludedMessage">Concluded Message</label>
+					<input type="text" id="concludedMessage" value="Finished" maxlength="60" />
+				</div>
+
+				<div class="field">
+					<label for="fadeDelay">Fade-Away Delay After Concluding (seconds)</label>
+					<input type="number" id="fadeDelay" min="0" max="3600" step="1" value="8" />
+					<p class="help-text">
+						One-time timers fade out and remove themselves after this delay.
+						Repeating timers fade out, advance to the next cycle date, re-sort, and fade back in automatically.
+					</p>
+				</div>
+
+				<div class="field">
+					<label for="autoHideDelay">Controls Auto-Hide Delay (seconds)</label>
+					<input type="number" id="autoHideDelay" min="1" max="300" step="1" value="5" />
+					<p class="help-text">
+						Controls fade out with no layout shift so active countdowns never move or get blocked.
+						Move your mouse or press a key to reveal them.
+					</p>
+				</div>
+
+				<label class="checkbox-row">
+					<input type="checkbox" id="enableAutoHide" checked />
+					Enable auto-hide on mouse inactivity
+				</label>
+
+				<label class="checkbox-row">
+					<input type="checkbox" id="showMeta" checked />
+					Show repeat/target details while hovering / active
+				</label>
+
+				<hr class="divider" />
+
+				<div class="btn-row">
+					<button class="btn btn-secondary" id="exportDataBtn" type="button">Export JSON</button>
+					<button class="btn btn-secondary" id="importDataBtn" type="button">Import JSON</button>
+					<input type="file" id="importDataFile" accept=".json" hidden />
+				</div>
+			</section>
+		</aside>
+	</div>
+
+	<script>
+		(() => {
+			'use strict';
+
+			const STORAGE_KEYS = {
+				timers: 'countdown_v2_timers',
+				prefs: 'countdown_v2_prefs',
+				presets: 'countdown_v2_presets'
+			};
+
+			const DEFAULT_PREFS = {
+				labelColor: '#ffa500',
+				timerColor: '#00ff00',
+				finishedColor: '#ff6b6b',
+				bgColor: '#066000',
+				bgAlpha: 0.31,
+				labelFont: "'Algerian', 'Impact', serif",
+				timerFont: "'Neonderthaw', cursive",
+				customFont: '',
+				labelSize: 32,
+				timerSize: 48,
+				concludedMessage: 'Finished',
+				fadeDelaySec: 8,
+				autoHideDelaySec: 5,
+				enableAutoHide: true,
+				showMeta: true
+			};
+
+			// Default preset catalog (mirrors your legacy presets.js structure)
+			const DEFAULT_PRESETS = [
+				['December 22, 2026 01:22:59', 'Time until upload aniversary', [365]],
+				['July 04, 2026 05:18:59', 'irregular repeating', [1,1,5]],
+			];
+
+			// --- State ---
+			let prefs = loadJSON(STORAGE_KEYS.prefs, { ...DEFAULT_PREFS });
+			prefs = { ...DEFAULT_PREFS, ...prefs };
+
+			let presetLibrary = loadJSON(STORAGE_KEYS.presets, DEFAULT_PRESETS);
+			if (!Array.isArray(presetLibrary)) presetLibrary = [...DEFAULT_PRESETS];
+
+			let activeTimers = loadJSON(STORAGE_KEYS.timers, null);
+			if (!Array.isArray(activeTimers)) {
+				// First run: populate from default repeating presets advanced into the future
+				activeTimers = presetLibrary
+					.map((p) => buildTimerFromPreset(p))
+					.filter(Boolean);
+				saveTimers();
+			}
+
+			// Runtime map for fade-out timers so we don't reschedule repeatedly
+			const pendingConclusionTimers = new Map();
+			const fadingIds = new Set();
+
+			// --- DOM references ---
+			const timersContainer = document.getElementById('timersContainer');
+			const controlsPanel = document.getElementById('controlsPanel');
+			const timersStatus = document.getElementById('timersStatus');
+			const presetPickerList = document.getElementById('presetPickerList');
+			const idleStatus = document.getElementById('idleStatus');
+
+			const inputs = {
+				newLabel: document.getElementById('newLabel'),
+				newDate: document.getElementById('newDate'),
+				durDays: document.getElementById('durDays'),
+				durHours: document.getElementById('durHours'),
+				durMinutes: document.getElementById('durMinutes'),
+				durSeconds: document.getElementById('durSeconds'),
+				newCycle: document.getElementById('newCycle'),
+				labelColor: document.getElementById('labelColor'),
+				timerColor: document.getElementById('timerColor'),
+				finishedColor: document.getElementById('finishedColor'),
+				bgColor: document.getElementById('bgColor'),
+				bgAlpha: document.getElementById('bgAlpha'),
+				bgAlphaVal: document.getElementById('bgAlphaVal'),
+				labelFont: document.getElementById('labelFont'),
+				timerFont: document.getElementById('timerFont'),
+				customFontInput: document.getElementById('customFontInput'),
+				labelSize: document.getElementById('labelSize'),
+				timerSize: document.getElementById('timerSize'),
+				concludedMessage: document.getElementById('concludedMessage'),
+				fadeDelay: document.getElementById('fadeDelay'),
+				autoHideDelay: document.getElementById('autoHideDelay'),
+				enableAutoHide: document.getElementById('enableAutoHide'),
+				showMeta: document.getElementById('showMeta')
+			};
+
+			// --- Utilities ---
+			function loadJSON(key, fallback) {
+				try {
+					const raw = localStorage.getItem(key);
+					return raw ? JSON.parse(raw) : fallback;
+				} catch {
+					return fallback;
+				}
+			}
+
+			function saveTimers() {
+				localStorage.setItem(STORAGE_KEYS.timers, JSON.stringify(activeTimers));
+			}
+
+			function savePrefs() {
+				localStorage.setItem(STORAGE_KEYS.prefs, JSON.stringify(prefs));
+			}
+
+			function savePresets() {
+				localStorage.setItem(STORAGE_KEYS.presets, JSON.stringify(presetLibrary));
+			}
+
+			function uid() {
+				return 't_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+			}
+
+			function normalizeDateStr(str) {
+				// Handle common typo from legacy presets.js ("Janruary")
+				return String(str || '').trim().replace(/janruary/gi, 'January');
+			}
+
+			function parseCycle(cycleInput) {
+				if (Array.isArray(cycleInput)) {
+					const arr = cycleInput.map(Number).filter((n) => Number.isFinite(n) && n > 0);
+					return arr.length ? arr : null;
+				}
+				if (typeof cycleInput === 'string' && cycleInput.trim()) {
+					const arr = cycleInput
+						.split(',')
+						.map((s) => Number(s.trim()))
+						.filter((n) => Number.isFinite(n) && n > 0);
+					return arr.length ? arr : null;
+				}
+				return null;
+			}
+
+			function advanceDateByCycle(targetMs, cycle) {
+				const now = Date.now();
+				const nextCycle = [...cycle];
+				let ts = targetMs;
+				let safety = 0;
+				while (ts <= now && safety < 5000) {
+					const stepDays = nextCycle.shift();
+					nextCycle.push(stepDays);
+					ts += stepDays * 86400000;
+					safety++;
+				}
+				return { targetMs: ts, cycle: nextCycle };
+			}
+
+			function buildTimerFromPreset(preset) {
+				if (!Array.isArray(preset) || !preset[0]) return null;
+				const parsed = Date.parse(normalizeDateStr(preset[0]));
+				if (Number.isNaN(parsed)) return null;
+
+				const label = String(preset[1] ?? '').trim() || 'Untitled Timer';
+				const cycle = parseCycle(preset[2]);
+
+				let targetMs = parsed;
+				let activeCycle = cycle;
+
+				if (targetMs <= Date.now()) {
+					if (activeCycle) {
+						const advanced = advanceDateByCycle(targetMs, activeCycle);
+						targetMs = advanced.targetMs;
+						activeCycle = advanced.cycle;
+					} else {
+						return null; // One-time preset already passed
+					}
+				}
+
+				return {
+					id: uid(),
+					label,
+					targetMs,
+					cycle: activeCycle,
+					source: 'preset'
+				};
+			}
+
+			function hexToRgba(hex, alpha) {
+				const clean = hex.replace('#', '');
+				const full = clean.length === 3
+					? clean.split('').map((c) => c + c).join('')
+					: clean;
+				const r = parseInt(full.slice(0, 2), 16) || 0;
+				const g = parseInt(full.slice(2, 4), 16) || 0;
+				const b = parseInt(full.slice(4, 6), 16) || 0;
+				return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+			}
+
+			function formatRemaining(ms) {
+				const totalSec = Math.max(0, Math.floor(ms / 1000));
+				const days = Math.floor(totalSec / 86400);
+				const hours = Math.floor((totalSec % 86400) / 3600);
+				const minutes = Math.floor((totalSec % 3600) / 60);
+				const seconds = totalSec % 60;
+				return `${days}d ${hours}h ${minutes}m ${seconds}s`;
+			}
+
+			function formatTargetShort(ms) {
+				return new Date(ms).toLocaleString(undefined, {
+					month: 'short',
+					day: 'numeric',
+					year: 'numeric',
+					hour: 'numeric',
+					minute: '2-digit'
+				});
+			}
+
+			function flashStatus(msg) {
+				timersStatus.textContent = msg;
+				if (msg) {
+					setTimeout(() => {
+						if (timersStatus.textContent === msg) timersStatus.textContent = '';
+					}, 3500);
+				}
+			}
+
+			// --- Style & Preferences ---
+			function applyPrefs() {
+				const root = document.documentElement;
+				root.style.setProperty('--label-color', prefs.labelColor);
+				root.style.setProperty('--timer-color', prefs.timerColor);
+				root.style.setProperty('--finished-color', prefs.finishedColor);
+				root.style.setProperty('--bg-color', prefs.bgColor);
+				root.style.setProperty('--bg-alpha', String(prefs.bgAlpha));
+				root.style.setProperty('--resolved-bg', hexToRgba(prefs.bgColor, prefs.bgAlpha));
+				root.style.setProperty('--label-font', prefs.labelFont);
+				root.style.setProperty(
+					'--timer-font',
+					prefs.customFont && prefs.customFont.trim() ? prefs.customFont.trim() : prefs.timerFont
+				);
+				root.style.setProperty('--label-size', `${prefs.labelSize}px`);
+				root.style.setProperty('--timer-size', `${prefs.timerSize}px`);
+
+				// Sync inputs
+				inputs.labelColor.value = prefs.labelColor;
+				inputs.timerColor.value = prefs.timerColor;
+				inputs.finishedColor.value = prefs.finishedColor;
+				inputs.bgColor.value = prefs.bgColor;
+				inputs.bgAlpha.value = Math.round(prefs.bgAlpha * 100);
+				inputs.bgAlphaVal.textContent = `${Math.round(prefs.bgAlpha * 100)}%`;
+				inputs.labelFont.value = prefs.labelFont;
+				inputs.timerFont.value = prefs.timerFont;
+				inputs.customFontInput.value = prefs.customFont || '';
+				inputs.labelSize.value = prefs.labelSize;
+				inputs.timerSize.value = prefs.timerSize;
+				inputs.concludedMessage.value = prefs.concludedMessage;
+				inputs.fadeDelay.value = prefs.fadeDelaySec;
+				inputs.autoHideDelay.value = prefs.autoHideDelaySec;
+				inputs.enableAutoHide.checked = !!prefs.enableAutoHide;
+				inputs.showMeta.checked = !!prefs.showMeta;
+
+				resetIdleTimer();
+				renderTimers();
+			}
+
+			// --- Rendering ---
+			function sortTimers() {
+				activeTimers.sort((a, b) => a.targetMs - b.targetMs);
+			}
+
+			function renderTimers() {
+				sortTimers();
+
+				if (activeTimers.length === 0) {
+					timersContainer.innerHTML =
+						'<div class="empty-state">No active countdowns. Add one or quick-add a preset from the Controls panel.</div>';
+					return;
+				}
+
+				const now = Date.now();
+				const existingEls = new Map();
+				timersContainer.querySelectorAll('.timer-item').forEach((el) => {
+					existingEls.set(el.dataset.id, el);
+				});
+
+				// Clear empty state if present
+				const empty = timersContainer.querySelector('.empty-state');
+				if (empty) empty.remove();
+
+				const validIds = new Set();
+
+				activeTimers.forEach((timer) => {
+					validIds.add(timer.id);
+					let el = existingEls.get(timer.id);
+
+					if (!el) {
+						el = document.createElement('div');
+						el.className = 'timer-item';
+						el.dataset.id = timer.id;
+
+						const header = document.createElement('div');
+						header.className = 'timer-header';
+
+						const labelEl = document.createElement('div');
+						labelEl.className = 'ct2';
+						header.appendChild(labelEl);
+
+						const actions = document.createElement('div');
+						actions.className = 'timer-actions';
+
+						if (timer.cycle && timer.cycle.length) {
+							const skipBtn = document.createElement('button');
+							skipBtn.className = 'timer-action-btn';
+							skipBtn.textContent = 'Next';
+							skipBtn.title = 'Advance to next repeat date';
+							skipBtn.addEventListener('click', () => skipToNextCycle(timer.id));
+							actions.appendChild(skipBtn);
+						}
+
+						const delBtn = document.createElement('button');
+						delBtn.className = 'timer-action-btn delete';
+						delBtn.textContent = '×';
+						delBtn.title = 'Remove countdown';
+						delBtn.addEventListener('click', () => removeTimer(timer.id));
+						actions.appendChild(delBtn);
+
+						header.appendChild(actions);
+
+						const timeEl = document.createElement('div');
+						timeEl.className = 'ct1';
+
+						const metaEl = document.createElement('div');
+						metaEl.className = 'timer-meta';
+
+						el.appendChild(header);
+						el.appendChild(timeEl);
+						el.appendChild(metaEl);
+					}
+
+					const labelEl = el.querySelector('.ct2');
+					const timeEl = el.querySelector('.ct1');
+					const metaEl = el.querySelector('.timer-meta');
+
+					labelEl.textContent = timer.label || 'Countdown';
+
+					const remaining = timer.targetMs - now;
+					if (remaining <= 0) {
+						timeEl.textContent = prefs.concludedMessage || 'Finished';
+						timeEl.classList.add('finished');
+						scheduleConclusion(timer);
+					} else {
+						timeEl.textContent = formatRemaining(remaining);
+						timeEl.classList.remove('finished');
+						cancelConclusion(timer.id);
+						if (!fadingIds.has(timer.id)) {
+							el.classList.remove('fading-out');
+						}
+					}
+
+					if (prefs.showMeta) {
+						const cycleText = timer.cycle && timer.cycle.length
+							? `Repeat [${timer.cycle.join(', ')}]d`
+							: 'One-time';
+						metaEl.innerHTML = '';
+						const targetSpan = document.createElement('span');
+						targetSpan.textContent = formatTargetShort(timer.targetMs);
+						const badge = document.createElement('span');
+						badge.className = 'badge';
+						badge.textContent = cycleText;
+						metaEl.appendChild(targetSpan);
+						metaEl.appendChild(badge);
+						metaEl.style.display = 'flex';
+					} else {
+						metaEl.style.display = 'none';
+					}
+
+					// Reorder DOM cleanly without recreating nodes
+					timersContainer.appendChild(el);
+				});
+
+				// Remove stale DOM nodes
+				existingEls.forEach((el, id) => {
+					if (!validIds.has(id)) {
+						cancelConclusion(id);
+						el.remove();
+					}
+				});
+			}
+
+			function scheduleConclusion(timer) {
+				if (pendingConclusionTimers.has(timer.id)) return;
+
+				const delayMs = Math.max(0, Number(prefs.fadeDelaySec) || 0) * 1000;
+				const handle = setTimeout(() => {
+					const el = timersContainer.querySelector(`.timer-item[data-id="${timer.id}"]`);
+					if (el) {
+						fadingIds.add(timer.id);
+						el.classList.add('fading-out');
+					}
+
+					// Wait for CSS opacity transition (1s) before removing or advancing
+					setTimeout(() => {
+						pendingConclusionTimers.delete(timer.id);
+						fadingIds.delete(timer.id);
+
+						const idx = activeTimers.findIndex((t) => t.id === timer.id);
+						if (idx === -1) return;
+
+						const current = activeTimers[idx];
+						if (current.cycle && current.cycle.length) {
+							const advanced = advanceDateByCycle(current.targetMs, current.cycle);
+							current.targetMs = advanced.targetMs;
+							current.cycle = advanced.cycle;
+							saveTimers();
+							if (el) el.classList.remove('fading-out');
+							renderTimers();
+						} else {
+							activeTimers.splice(idx, 1);
+							saveTimers();
+							renderTimers();
+						}
+					}, 1050);
+				}, delayMs);
+
+				pendingConclusionTimers.set(timer.id, handle);
+			}
+
+			function cancelConclusion(id) {
+				if (pendingConclusionTimers.has(id)) {
+					clearTimeout(pendingConclusionTimers.get(id));
+					pendingConclusionTimers.delete(id);
+				}
+			}
+
+			function removeTimer(id) {
+				cancelConclusion(id);
+				fadingIds.delete(id);
+				activeTimers = activeTimers.filter((t) => t.id !== id);
+				saveTimers();
+				renderTimers();
+			}
+
+			function skipToNextCycle(id) {
+				const timer = activeTimers.find((t) => t.id === id);
+				if (!timer || !timer.cycle || !timer.cycle.length) return;
+				cancelConclusion(id);
+				const stepDays = timer.cycle.shift();
+				timer.cycle.push(stepDays);
+				timer.targetMs += stepDays * 86400000;
+				if (timer.targetMs <= Date.now()) {
+					const advanced = advanceDateByCycle(timer.targetMs, timer.cycle);
+					timer.targetMs = advanced.targetMs;
+					timer.cycle = advanced.cycle;
+				}
+				saveTimers();
+				renderTimers();
+			}
+
+			function renderPresetPicker() {
+				presetPickerList.innerHTML = '';
+				if (!presetLibrary.length) {
+					presetPickerList.innerHTML = '<p class="help-text">No presets loaded.</p>';
+					return;
+				}
+
+				presetLibrary.forEach((preset, idx) => {
+					const row = document.createElement('div');
+					row.className = 'preset-chip';
+
+					const info = document.createElement('div');
+					info.className = 'preset-chip-info';
+
+					const title = document.createElement('div');
+					title.className = 'preset-chip-title';
+					title.textContent = preset[1] || 'Untitled Preset';
+
+					const sub = document.createElement('div');
+					sub.className = 'preset-chip-sub';
+					const cycleStr = Array.isArray(preset[2]) && preset[2].length
+						? ` • repeats [${preset[2].join(', ')}]d`
+						: ' • one-time';
+					sub.textContent = `${preset[0]}${cycleStr}`;
+
+					info.appendChild(title);
+					info.appendChild(sub);
+
+					const addBtn = document.createElement('button');
+					addBtn.className = 'btn btn-secondary';
+					addBtn.style.flex = '0 0 auto';
+					addBtn.style.padding = '4px 8px';
+					addBtn.textContent = '+ Add';
+					addBtn.type = 'button';
+					addBtn.addEventListener('click', () => {
+						const built = buildTimerFromPreset(preset);
+						if (!built) {
+							flashStatus('That one-time preset date has already passed.');
+							return;
+						}
+						activeTimers.push(built);
+						saveTimers();
+						renderTimers();
+						flashStatus(`Added "${built.label}".`);
+					});
+
+					row.appendChild(info);
+					row.appendChild(addBtn);
+					presetPickerList.appendChild(row);
+				});
+			}
+
+			// --- Auto-hide controls on mouse/keyboard inactivity ---
+			let idleTimeout = null;
+
+			function resetIdleTimer() {
+				document.body.classList.remove('idle');
+				if (idleTimeout) clearTimeout(idleTimeout);
+
+				if (!prefs.enableAutoHide) {
+					idleStatus.textContent = 'Always visible';
+					return;
+				}
+
+				const sec = Math.max(1, Number(prefs.autoHideDelaySec) || 5);
+				idleStatus.textContent = `Hides after ${sec}s idle`;
+
+				idleTimeout = setTimeout(() => {
+					// Don't hide while the user is actively focused inside an input/select
+					const active = document.activeElement;
+					if (active && controlsPanel.contains(active) && /INPUT|SELECT|TEXTAREA/.test(active.tagName)) {
+						resetIdleTimer();
+						return;
+					}
+					document.body.classList.add('idle');
+				}, sec * 1000);
+			}
+
+			['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart'].forEach((evt) => {
+				window.addEventListener(evt, resetIdleTimer, { passive: true });
+			});
+
+			// --- Event Wiring: Tabs ---
+			document.querySelectorAll('.tab-btn').forEach((btn) => {
+				btn.addEventListener('click', () => {
+					document.querySelectorAll('.tab-btn').forEach((b) => {
+						b.classList.remove('active');
+						b.setAttribute('aria-selected', 'false');
+					});
+					document.querySelectorAll('.tab-pane').forEach((p) => p.classList.remove('active'));
+					btn.classList.add('active');
+					btn.setAttribute('aria-selected', 'true');
+					document.getElementById(btn.dataset.tab).classList.add('active');
+				});
+			});
+
+			// --- Event Wiring: Add Timer ---
+			document.getElementById('addTimerBtn').addEventListener('click', () => {
+				const label = inputs.newLabel.value.trim() || 'Countdown';
+				const cycle = parseCycle(inputs.newCycle.value);
+
+				let targetMs = null;
+				if (inputs.newDate.value) {
+					const parsed = new Date(inputs.newDate.value).getTime();
+					if (!Number.isNaN(parsed)) targetMs = parsed;
+				} else {
+					const d = Number(inputs.durDays.value) || 0;
+					const h = Number(inputs.durHours.value) || 0;
+					const m = Number(inputs.durMinutes.value) || 0;
+					const s = Number(inputs.durSeconds.value) || 0;
+					const totalMs = (d * 86400 + h * 3600 + m * 60 + s) * 1000;
+					if (totalMs > 0) targetMs = Date.now() + totalMs;
+				}
+
+				if (targetMs === null) {
+					flashStatus('Enter a target date/time or a duration.');
+					return;
+				}
+
+				let activeCycle = cycle;
+				if (targetMs <= Date.now()) {
+					if (activeCycle) {
+						const adv = advanceDateByCycle(targetMs, activeCycle);
+						targetMs = adv.targetMs;
+						activeCycle = adv.cycle;
+					} else {
+						flashStatus('Target date must be in the future (or provide a repeat cycle).');
+						return;
+					}
+				}
+
+				activeTimers.push({
+					id: uid(),
+					label,
+					targetMs,
+					cycle: activeCycle,
+					source: 'custom'
+				});
+				saveTimers();
+				renderTimers();
+				flashStatus(`Added "${label}".`);
+			});
+
+			document.getElementById('clearInputsBtn').addEventListener('click', () => {
+				inputs.newLabel.value = '';
+				inputs.newDate.value = '';
+				inputs.durDays.value = '';
+				inputs.durHours.value = '';
+				inputs.durMinutes.value = '';
+				inputs.durSeconds.value = '';
+				inputs.newCycle.value = '';
+			});
+
+			document.getElementById('clearAllTimersBtn').addEventListener('click', () => {
+				if (!activeTimers.length) return;
+				if (!confirm('Clear all currently active countdowns?')) return;
+				pendingConclusionTimers.forEach((h) => clearTimeout(h));
+				pendingConclusionTimers.clear();
+				fadingIds.clear();
+				activeTimers = [];
+				saveTimers();
+				renderTimers();
+				flashStatus('All active countdowns cleared.');
+			});
+
+			// --- Event Wiring: Import legacy presets.js ---
+			document.getElementById('importPresetsBtn').addEventListener('click', () => {
+				document.getElementById('importPresetsFile').click();
+			});
+
+			document.getElementById('importPresetsFile').addEventListener('change', async (e) => {
+				const file = e.target.files[0];
+				if (!file) return;
+				const text = await file.text();
+
+				// Parse presets.push([...]) entries safely without eval()
+				const extracted = [];
+				const pushRegex = /presets\.push\s*\(\s*(\[[\s\S]*?\])\s*\)/g;
+				let match;
+				while ((match = pushRegex.exec(text)) !== null) {
+					const lineStart = text.lastIndexOf('\n', match.index) + 1;
+					const prefix = text.slice(lineStart, match.index);
+					if (prefix.includes('//')) continue; // skip commented-out lines
+					try {
+						const jsonLike = match[1]
+							.replace(/'/g, '"')
+							.replace(/,\s*]/g, ']');
+						const parsed = JSON.parse(jsonLike);
+						if (Array.isArray(parsed) && parsed.length >= 2) {
+							extracted.push(parsed);
+						}
+					} catch {
+						// Skip malformed line
+					}
+				}
+
+				if (!extracted.length) {
+					// Try raw JSON array fallback
+					try {
+						const raw = JSON.parse(text);
+						if (Array.isArray(raw)) extracted.push(...raw);
+					} catch {
+						// noop
+					}
+				}
+
+				if (!extracted.length) {
+					flashStatus('No valid presets found in that file.');
+					e.target.value = '';
+					return;
+				}
+
+				presetLibrary = extracted;
+				savePresets();
+				renderPresetPicker();
+
+				let added = 0;
+				extracted.forEach((p) => {
+					const built = buildTimerFromPreset(p);
+					if (built) {
+						activeTimers.push(built);
+						added++;
+					}
+				});
+				saveTimers();
+				renderTimers();
+				flashStatus(`Imported ${extracted.length} presets (${added} active/future added).`);
+				e.target.value = '';
+			});
+
+			// --- Event Wiring: Style & Theme ---
+			const THEMES = {
+				legacy: {
+					labelColor: '#ffa500',
+					timerColor: '#00ff00',
+					finishedColor: '#ff6b6b',
+					bgColor: '#066000',
+					bgAlpha: 0.31,
+					labelFont: "'Algerian', 'Impact', serif",
+					timerFont: "'Neonderthaw', cursive"
+				},
+				transparent: {
+					labelColor: '#ffa500',
+					timerColor: '#00ff00',
+					finishedColor: '#ff6b6b',
+					bgColor: '#000000',
+					bgAlpha: 0,
+					labelFont: "'Algerian', 'Impact', serif",
+					timerFont: "'Neonderthaw', cursive"
+				},
+				midnight: {
+					labelColor: '#93c5fd',
+					timerColor: '#f8fafc',
+					finishedColor: '#f87171',
+					bgColor: '#0f172a',
+					bgAlpha: 0.96,
+					labelFont: "'Inter', system-ui, sans-serif",
+					timerFont: "'JetBrains Mono', monospace"
+				}
+			};
+
+			document.querySelectorAll('.swatch-btn').forEach((btn) => {
+				btn.addEventListener('click', () => {
+					const theme = THEMES[btn.dataset.theme];
+					if (!theme) return;
+					prefs = { ...prefs, ...theme, customFont: '' };
+					savePrefs();
+					applyPrefs();
+				});
+			});
+
+			function bindPref(el, key, transform = (v) => v, event = 'input') {
+				el.addEventListener(event, () => {
+					prefs[key] = transform(el.type === 'checkbox' ? el.checked : el.value);
+					savePrefs();
+					applyPrefs();
+				});
+			}
+
+			bindPref(inputs.labelColor, 'labelColor');
+			bindPref(inputs.timerColor, 'timerColor');
+			bindPref(inputs.finishedColor, 'finishedColor');
+			bindPref(inputs.bgColor, 'bgColor');
+			bindPref(inputs.bgAlpha, 'bgAlpha', (v) => Math.max(0, Math.min(1, Number(v) / 100)));
+			bindPref(inputs.labelFont, 'labelFont', (v) => v, 'change');
+			bindPref(inputs.timerFont, 'timerFont', (v) => v, 'change');
+			bindPref(inputs.customFontInput, 'customFont');
+			bindPref(inputs.labelSize, 'labelSize', (v) => Math.max(12, Math.min(96, Number(v) || 32)));
+			bindPref(inputs.timerSize, 'timerSize', (v) => Math.max(16, Math.min(128, Number(v) || 48)));
+			bindPref(inputs.concludedMessage, 'concludedMessage');
+			bindPref(inputs.fadeDelay, 'fadeDelaySec', (v) => Math.max(0, Number(v) || 0));
+			bindPref(inputs.autoHideDelay, 'autoHideDelaySec', (v) => Math.max(1, Number(v) || 5));
+			bindPref(inputs.enableAutoHide, 'enableAutoHide', (v) => !!v, 'change');
+			bindPref(inputs.showMeta, 'showMeta', (v) => !!v, 'change');
+
+			document.getElementById('resetStyleBtn').addEventListener('click', () => {
+				prefs = {
+					...prefs,
+					labelColor: DEFAULT_PREFS.labelColor,
+					timerColor: DEFAULT_PREFS.timerColor,
+					finishedColor: DEFAULT_PREFS.finishedColor,
+					bgColor: DEFAULT_PREFS.bgColor,
+					bgAlpha: DEFAULT_PREFS.bgAlpha,
+					labelFont: DEFAULT_PREFS.labelFont,
+					timerFont: DEFAULT_PREFS.timerFont,
+					customFont: DEFAULT_PREFS.customFont,
+					labelSize: DEFAULT_PREFS.labelSize,
+					timerSize: DEFAULT_PREFS.timerSize
+				};
+				savePrefs();
+				applyPrefs();
+			});
+
+			// --- Export / Import Full State JSON ---
+			document.getElementById('exportDataBtn').addEventListener('click', () => {
+				const payload = JSON.stringify({ prefs, activeTimers, presetLibrary }, null, 2);
+				const blob = new Blob([payload], { type: 'application/json' });
+				const url = URL.createObjectURL(blob);
+				const a = document.createElement('a');
+				a.href = url;
+				a.download = 'countdown-backup.json';
+				a.click();
+				URL.revokeObjectURL(url);
+			});
+
+			document.getElementById('importDataBtn').addEventListener('click', () => {
+				document.getElementById('importDataFile').click();
+			});
+
+			document.getElementById('importDataFile').addEventListener('change', async (e) => {
+				const file = e.target.files[0];
+				if (!file) return;
+				try {
+					const data = JSON.parse(await file.text());
+					if (data.prefs) prefs = { ...DEFAULT_PREFS, ...data.prefs };
+					if (Array.isArray(data.activeTimers)) activeTimers = data.activeTimers;
+					if (Array.isArray(data.presetLibrary)) presetLibrary = data.presetLibrary;
+					savePrefs();
+					saveTimers();
+					savePresets();
+					applyPrefs();
+					renderPresetPicker();
+					flashStatus('Backup imported.');
+				} catch {
+					flashStatus('Invalid JSON backup file.');
+				}
+				e.target.value = '';
+			});
+
+			// --- Init ---
+			applyPrefs();
+			renderPresetPicker();
+			setInterval(renderTimers, 250);
+		})();
+	</script>
+</body>
+</html>
