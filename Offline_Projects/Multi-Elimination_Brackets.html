@@ -1,0 +1,1630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<title>Modular Bracket Generator</title>
+	<style>
+		h3 { margin: 0 10px;}
+		body { font-family: sans-serif; padding: 10px 10px 0; margin: 0; background-color: #f4f7f6; }
+		.setup-panel { background: #fff; padding: 15px; border-radius: 6px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); margin-bottom: 20px; }
+		.controls { display: flex; gap: 15px; align-items: center; flex-wrap: wrap; }
+		.share-controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; padding-top: 10px; border-top: 1px solid #eee; }
+		.btn-secondary { background: #546e7a; }
+		.btn-secondary:hover { background: #37474f; }
+		.save-status { font-size: 12px; color: #555; margin-left: auto; }
+		button { padding: 8px 16px; background: #0066cc; color: #fff; border: none; border-radius: 4px; cursor: pointer; }
+		button:hover { background: #004999; }
+
+		/* Sticky header wrapper: freezes tabs, title, and (single-tier) Grand Finals */
+		.sticky-top-bar { position: sticky; top: 0; z-index: 20; background-color: #f4f7f6; margin-bottom: 6px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08); }
+
+		/* Tabs Styling */
+		.tabs-container { display: flex; gap: 10px; margin-bottom: -2px; border-bottom: 2px solid #ccc; }
+		.tab-button { padding: 10px 20px; background: #e0e0e0; border: none; border-radius: 6px 6px 0 0; cursor: pointer; font-weight: bold; color: #555; }
+		.tab-button.active { background: #0066cc; color: #fff; }
+
+		.bracket-container { display: flex; align-items: flex-start; position: relative; gap: 40px; overflow: auto; max-height: calc(100vh - var(--sticky-top-h, 160px) - 24px); padding: 0 0 20px 0; margin-top: 6px; box-shadow: 0 0 2px 6px rgba(0, 0, 0, 0.1); border-radius: 10px; }
+		.bracket-container.cumulative-host { display: flex; flex-direction: column; gap: 28px; box-shadow: none; padding: 0; overflow: visible; max-height: none; border-radius: 0; }
+		.tier-section { display: flex; flex-direction: column; gap: 12px; }
+		.tier-section-title { margin: 0; font-size: 20px; color: #333; padding: 6px 12px; background: #e9eef2; border-left: 5px solid #0066cc; border-radius: 4px; }
+		.tier-section .grand-finals-section { margin-top: 0; }
+		.bracket-svg-layer { position: absolute; top: 0; left: 0; pointer-events: none; }
+		.bracket-line { stroke: #bbb; stroke-width: 2; fill: none; }
+
+		.status-badge { font-size: 8px; font-weight: bold; color: #1565c0; background: #e3f2fd; padding: 1px 4px; border-radius: 3px; margin-left: 4px; text-transform: uppercase; }
+
+		.bracket-match { background: #fff; border: 1px solid #ccc; border-radius: 6px; width: 220px; margin: 10px 0; z-index: 1; box-shadow: 0 1px 3px rgba(0,0,0,0.05); position: relative; }
+
+		.bracket-match.is-tied { border-color: #ff9800; background-color: #fff8e1; }
+
+		.bracket-match.is-tied::after { content: "TIE"; position: absolute; top: -8px; right: 8px; background: #ff9800; color: #fff; font-size: 9px; font-weight: bold; padding: 1px 4px; border-radius: 3px; }
+
+		.spider-bracket { display: flex; justify-content: center; align-items: stretch; align-self: flex-start; margin: 0 auto; gap: 30px; }
+		.bracket-side { display: flex; gap: 30px; }
+		.bracket-side.left { flex-direction: row; }
+		.bracket-side.right { flex-direction: row-reverse; }
+		.bracket-round { display: flex; flex-direction: column; justify-content: space-around; padding: 0 8px }
+		.round-column { display: flex; flex-direction: column; align-items: center; }
+		.round-header { position: sticky; top: 0; z-index: 10; font-size: 11px; font-weight: bold; color: #555; text-transform: uppercase; letter-spacing: 0.4px; margin-top: 8px; margin-bottom: 8px; padding: 3px 8px; background: #e9eef2; border-radius: 4px; white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1); }
+		.round-spacer { width: 100%; min-height: 0; }
+		.single-bracket { display: flex; align-items: stretch; align-self: flex-start; gap: 30px; padding: 0 20px; }
+		.single-bracket .bracket-round { flex: 1; }
+		.bracket-match.is-final { border: 2px solid #ffb300; box-shadow: 0 0 8px rgba(255, 179, 0, 0.4); }
+		.grand-finals-section { background: #fff; margin-top: 4px; padding: 6px 20px; border-radius: 10px; box-shadow: 0 0 2px 6px rgba(0, 0, 0, 0.08); }
+		.grand-finals-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+		.grand-finals-header h4 { margin: 0; font-size: 24px; color: #333; text-transform: uppercase; letter-spacing: 0.4px; }
+		.gf-champion-banner { font-size: 56px; font-weight: bold; text-align: center; color: #2e7d32; background: #e8f5e9; border: 1px solid #a5d6a7; padding: 4px 10px; border-radius: 4px; }
+		.grand-finals-games { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+		.gf-game-col { display: flex; flex-direction: column; align-items: center; }
+		.bracket-match.gf-inactive { opacity: 0.5; border-style: dashed; background: #f9f9f9; }
+		.gf-note { font-size: 10px; color: #777; margin-top: 2px; }
+
+		.team { display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; border-bottom: 1px solid #eee; }
+		.team:last-child { border-bottom: none; }
+		.team.winner { font-weight: bold; background-color: #e8f5e9; color: #2e7d32; }
+		.team .seed { font-size: 10px; color: #777; font-weight: bold; margin-right: 5px; }
+		.team .team-display { display: flex; align-items: center; min-width: 0; }
+		.team input[type="number"] { width: 35px; text-align: center; }
+		.team input[type="text"] { width: 100px; padding: 2px 4px; border: 1px solid #ccc; border-radius: 3px; }
+		.team .name-label { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+		.finals-column { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 24px; }
+	</style>
+</head>
+<body>
+
+	<div class="setup-panel">
+		<h3>Settings</h3>
+		<div class="controls">
+			<label for="team-count">Number of Teams:</label>
+			<input type="number" id="team-count" value="32" min="2" max="128" style="width: 60px; padding: 5px;">
+
+			<label><input type="checkbox" id="seeded-check" checked> Standard Seeding</label>
+			<label for="view-mode">View:</label>
+			<select id="view-mode" onchange="changeViewMode(this.value)" style="padding: 5px;">
+				<option value="single">Current Tier Only</option>
+				<option value="cumulative">Up to Current Tier</option>
+			</select>
+			<button onclick="generateNewBracket()">Generate New Bracket</button>
+		</div>
+		<div class="share-controls">
+			<button class="btn-secondary" onclick="copyShareLink()">Copy Sharable Link</button>
+			<button class="btn-secondary" onclick="exportBracketJSON()">Export JSON</button>
+			<button class="btn-secondary" onclick="document.getElementById('import-json-input').click()">Import JSON</button>
+			<input type="file" id="import-json-input" accept=".json,application/json" style="display:none;" onchange="importBracketJSON(event)">
+			<span class="save-status" id="save-status"></span>
+		</div>
+	</div>
+
+	<div id="sticky-top-bar" class="sticky-top-bar">
+		<div class="tabs-container" id="tabs-header">
+			<button class="tab-button active" onclick="switchTab(1, event)">Primary Bracket (Tier 1)</button>
+			<button class="tab-button" onclick="switchTab(2, event)">Secondary Bracket (Tier 2)</button>
+			<button class="tab-button" onclick="switchTab(3, event)">Triple Bracket (Tier 3)</button>
+			<button class="tab-button" onclick="switchTab(4, event)">Quadruple Bracket (Tier 4)</button>
+			<button class="tab-button" onclick="switchTab(5, event)">Quintuple Bracket (Tier 5)</button>
+		</div>
+		<input type="text" id="brackett-title" placeholder="Insert bracket title HERE" style="width: 99.5%; padding: 0; margin: 1px; text-align: center; font-size: 72px; font-weight: bold; border: inset;">
+	</div>
+	<div id="grand-finals"></div>
+	<div id="bracket"></div>
+
+	<script>
+		class ModularTournamentBracket {
+			constructor(containerId, options = {}) {
+				this.container = document.getElementById(containerId);
+				this.gfContainer = document.getElementById(options.gfContainerId || 'grand-finals');
+				this.teamCount = options.teamCount || 32;
+				this.seeded = options.seeded !== false;
+				this.maxTier = 5;
+
+				this.activeTab = options.activeTab || 1;
+				this.viewMode = options.viewMode === 'cumulative' ? 'cumulative' : 'single';
+				this.structure = {};
+				this.roundMeta = {};
+				this.dropInMap = {};
+				this.grandFinals = {};
+				this.grandFinalsWinner = {};
+				this.handleResize = () => {
+					this.updateStickyOffset();
+					this.drawConnectors();
+				};
+				this.init();
+			}
+
+			updateStickyOffset() {
+				const bar = document.getElementById('sticky-top-bar');
+				if (!bar) return;
+				const h = Math.ceil(bar.getBoundingClientRect().height);
+				document.documentElement.style.setProperty('--sticky-top-h', `${h}px`);
+			}
+
+			destroy() {
+				window.removeEventListener('resize', this.handleResize);
+			}
+
+			escapeHTML(str) {
+				return String(str)
+					.replace(/&/g, '&amp;')
+					.replace(/</g, '&lt;')
+					.replace(/>/g, '&gt;')
+					.replace(/"/g, '&quot;')
+					.replace(/'/g, '&#39;');
+			}
+
+			init() {
+				this.container.classList.add('bracket-container');
+
+				const rawTeams = Array.from({ length: this.teamCount }, (_, i) => ({
+					id: i + 1,
+					name: `Team ${i + 1}`,
+					seed: i + 1,
+					wins: 0
+				}));
+
+				const preparedTeams = this.prepareTeams(rawTeams);
+
+				this.structure[1] = this.generateWinnerRounds(preparedTeams);
+				this.roundMeta[1] = this.structure[1].map(() => 'NORM');
+				this.dropInMap[1] = [];
+
+				for (let tier = 2; tier <= this.maxTier; tier++) {
+					this.structure[tier] = this.generateLossRoundsFromPrev(tier);
+					this.grandFinals[tier] = Array.from({ length: tier }, (_, g) => ({
+						id: `GF_T${tier}_G${g}`,
+						tier,
+						gameIndex: g,
+						team1: null,
+						team2: null,
+						score1: 0,
+						score2: 0,
+						isTie: false,
+						winner: null,
+						active: false,
+						seriesOver: false
+					}));
+					this.grandFinalsWinner[tier] = null;
+				}
+
+				this.sweepByes();
+				this.recomputeGrandFinals(2);
+				this.render();
+				this.drawConnectors();
+				window.addEventListener('resize', this.handleResize);
+			}
+
+			// Builds Tier N directly from Tier N-1's exact round sizes so every loser lands cleanly with zero clamping.
+			generateLossRoundsFromPrev(tier) {
+				const prevTier = tier - 1;
+				const prevRounds = this.structure[prevTier] || [];
+				const dropCounts = prevRounds.map(r => r.length);
+				const rounds = [];
+				const meta = [];
+				const dropMap = [];
+
+				const makeMatches = (rIdx, count) => Array.from({ length: count }, (_, m) => ({
+					id: `T${tier}_R${rIdx}_M${m}`,
+					team1: null,
+					team2: null,
+					score1: 0,
+					score2: 0,
+					isTie: false,
+					winner: null
+				}));
+
+				if (dropCounts.length === 0) {
+					this.roundMeta[tier] = meta;
+					this.dropInMap[prevTier] = dropMap;
+					return rounds;
+				}
+
+				// Round 0 (INITIAL): pair losers from the first round(s) of prevTier
+				const firstCount = dropCounts[0];
+				let srcIdx = 0;
+
+				if (tier === 2) {
+					// Tier 2 R0 pairs adjacent T1 R0 losers into firstCount / 2 matches
+					const r0Count = Math.max(1, Math.floor(firstCount / 2));
+					rounds.push(makeMatches(0, r0Count));
+					meta.push('NORM');
+					dropMap[0] = { targetRound: 0, mode: 'pair' };
+					srcIdx = 1;
+				} else {
+					// Tier 3+ R0 pulls prevTier R0 into team1, and subsequent prevTier rounds into team2 until full
+					const r0Count = firstCount;
+					rounds.push(makeMatches(0, r0Count));
+					meta.push('INITIAL');
+					dropMap[0] = { targetRound: 0, slot: 'team1', offset: 0, reverse: false };
+					srcIdx = 1;
+
+					let filledTeam2 = 0;
+					while (srcIdx < dropCounts.length && filledTeam2 + dropCounts[srcIdx] <= r0Count) {
+						dropMap[srcIdx] = {
+							targetRound: 0,
+							slot: 'team2',
+							offset: filledTeam2,
+							reverse: true
+						};
+						filledTeam2 += dropCounts[srcIdx];
+						srcIdx++;
+					}
+				}
+
+				let currentSize = rounds[0].length;
+
+				while (srcIdx < dropCounts.length || currentSize > 1) {
+					const rIdx = rounds.length;
+					if (srcIdx < dropCounts.length && dropCounts[srcIdx] === currentSize) {
+						rounds.push(makeMatches(rIdx, currentSize));
+						meta.push('DROPIN');
+						dropMap[srcIdx] = {
+							targetRound: rIdx,
+							slot: 'team2',
+							offset: 0,
+							reverse: true
+						};
+						srcIdx++;
+					} else if (currentSize > 1) {
+						currentSize = Math.max(1, Math.floor(currentSize / 2));
+						rounds.push(makeMatches(rIdx, currentSize));
+						meta.push('NORM');
+					} else {
+						break;
+					}
+				}
+
+				this.roundMeta[tier] = meta;
+				this.dropInMap[prevTier] = dropMap;
+				return rounds;
+			}
+
+			// Core Indexing System for Round Types across Tiers
+			getRoundType(tier, r) {
+				if (tier === 1) return 'NORM';
+				return this.roundMeta[tier]?.[r] || 'NORM';
+			}
+
+			getRoundLabel(tier, rIdx, totalRounds) {
+				if (rIdx === totalRounds - 1) return 'Finals';
+				const rType = this.getRoundType(tier, rIdx);
+				if (tier === 1) {
+					const fromEnd = totalRounds - 1 - rIdx;
+					if (fromEnd === 1) return 'Semifinals';
+					if (fromEnd === 2) return 'Quarterfinals';
+					return `Round ${rIdx + 1}`;
+				}
+				if (rType === 'INITIAL') return `R${rIdx + 1} (Initial)`;
+				if (rType === 'DROPIN') return `R${rIdx + 1} (Drop-In)`;
+				return `R${rIdx + 1}`;
+			}
+
+			// First round of the trailing single-match chain placed in the center column.
+			getCenterStartRound(rounds) {
+				let start = rounds.length - 1;
+				while (start > 0 && rounds[start - 1].length === 1) {
+					start--;
+				}
+				return Math.max(0, start);
+			}
+
+			getDropInTargetRound(nextTier, srcR) {
+				if (nextTier === 2) {
+					return srcR === 0 ? 0 : 2 * srcR - 1;
+				}
+
+				const H = nextTier - 1;
+				const cycleLen = H + 1;
+				if (srcR < H) return 0; // First H rounds of previous tier enter at Round 0 (INITIAL)
+
+				const offset = srcR - H;
+				const blockIndex = Math.floor(offset / H);
+				const inBlockPos = offset % H;
+				return 1 + blockIndex * cycleLen + 1 + inBlockPos;
+			}
+
+			getDropInSourceRound(tier, r) {
+				if (tier === 2) {
+					return r === 0 ? 0 : Math.floor((r + 1) / 2);
+				}
+
+				const H = tier - 1;
+				const cycleLen = H + 1;
+				if (r === 0) return 0;
+
+				const k = r - 1;
+				const blockIndex = Math.floor(k / cycleLen);
+				const inBlockPos = k % cycleLen;
+				if (inBlockPos >= 1) {
+					return H + blockIndex * H + (inBlockPos - 1);
+				}
+				return 0;
+			}
+
+			getSeededOrder(numTeams) {
+				let rounds = Math.log2(numTeams);
+				let bracket = [1, 2];
+
+				for (let r = 1; r < rounds; r++) {
+					let nextBracket = [];
+					let maxSeed = Math.pow(2, r + 1) + 1;
+					for (let i = 0; i < bracket.length; i++) {
+						nextBracket.push(bracket[i]);
+						nextBracket.push(maxSeed - bracket[i]);
+					}
+					bracket = nextBracket;
+				}
+				return bracket;
+			}
+
+			prepareTeams(teams) {
+				const originalCount = teams.length;
+				const targetSize = Math.pow(2, Math.ceil(Math.log2(Math.max(originalCount, 2))));
+
+				if (this.seeded) {
+					let formatted = [...teams];
+					for (let i = originalCount; i < targetSize; i++) {
+						formatted.push({ id: null, name: 'BYE', seed: i + 1, isBye: true });
+					}
+					const seedOrder = this.getSeededOrder(targetSize);
+					return seedOrder.map(seedNum => formatted.find(t => t.seed === seedNum));
+				} else {
+					const halfSize = targetSize / 2;
+					const unseededList = new Array(targetSize);
+
+					for (let i = 0; i < halfSize; i++) {
+						unseededList[i * 2] = i < originalCount ? teams[i] : { id: null, name: 'BYE', seed: i + 1, isBye: true };
+						const opponentIdx = i + halfSize;
+						unseededList[i * 2 + 1] = opponentIdx < originalCount ? teams[opponentIdx] : { id: null, name: 'BYE', seed: opponentIdx + 1, isBye: true };
+					}
+					return unseededList;
+				}
+			}
+
+			generateWinnerRounds(teams) {
+				const rounds = [];
+				let currentMatchCount = teams.length / 2;
+				let roundIndex = 0;
+
+				while (currentMatchCount >= 1) {
+					const roundMatches = [];
+					for (let i = 0; i < currentMatchCount; i++) {
+						const team1 = roundIndex === 0 ? teams[i * 2] : null;
+						const team2 = roundIndex === 0 ? teams[i * 2 + 1] : null;
+
+						let winner = null;
+						if (roundIndex === 0) {
+							if (team2?.isBye) winner = team1;
+							else if (team1?.isBye) winner = team2;
+						}
+
+						roundMatches.push({
+							id: `T1_R${roundIndex}_M${i}`,
+							team1: team1,
+							team2: team2,
+							score1: 0,
+							score2: 0,
+							isTie: false,
+							winner: winner
+						});
+					}
+					rounds.push(roundMatches);
+					currentMatchCount /= 2;
+					roundIndex++;
+				}
+
+				return rounds;
+			}
+
+			generateLossRounds(totalTeams, tier = 2) {
+				const rounds = [];
+				const logN = Math.ceil(Math.log2(Math.max(totalTeams, 2)));
+				let totalRounds;
+
+				if (tier === 2) {
+					totalRounds = Math.max(1, 2 * logN - 2);
+				} else {
+					const H = tier - 1;
+					const cycleLen = H + 1;
+					const numCycles = Math.max(0, logN - 2);
+					totalRounds = 1 + numCycles * cycleLen;
+				}
+
+				for (let r = 0; r < totalRounds; r++) {
+					const rType = this.getRoundType(tier, r);
+					let currentMatchCount;
+
+					if (tier === 2) {
+						currentMatchCount = Math.max(1, Math.floor((totalTeams / 4) / Math.pow(2, Math.floor(r / 2))));
+					} else { // Tier 3+
+						if (r === 0) {
+							currentMatchCount = Math.max(1, Math.floor(totalTeams / 4));
+						} else if (rType === 'NORM') {
+							const prevCount = rounds[r - 1] ? rounds[r - 1].length : 1;
+							currentMatchCount = Math.max(1, Math.floor(prevCount / 2));
+						} else if (rType === 'DROPIN') {
+							const prevCount = rounds[r - 1] ? rounds[r - 1].length : 1;
+							currentMatchCount = prevCount;
+						}
+					}
+
+					const roundMatches = [];
+					for (let m = 0; m < currentMatchCount; m++) {
+						roundMatches.push({
+							id: `T${tier}_R${r}_M${m}`,
+							team1: null,
+							team2: null,
+							score1: 0,
+							score2: 0,
+							isTie: false,
+							winner: null
+						});
+					}
+					rounds.push(roundMatches);
+				}
+				return rounds;
+			}
+
+			renameTeam(roundIdx, matchIdx, slot, newName) {
+				const match = this.structure[1][roundIdx][matchIdx];
+				if (!match || !match[slot]) return;
+
+				match[slot].name = newName.trim();
+				this.syncDOM();
+				saveToLocalStorage();
+			}
+
+			updateScore(tierValue, roundIdx, matchIdx, score1, score2, isRoot = true) {
+				tierValue = parseInt(tierValue);
+				const match = this.structure[tierValue]?.[roundIdx]?.[matchIdx];
+				if (!match) return;
+
+				match.score1 = score1;
+				match.score2 = score2;
+
+				if (score1 === score2) {
+					match.isTie = score1 > 0;
+					match.winner = null;
+				} else {
+					match.isTie = false;
+					match.winner = score1 > score2 ? match.team1 : match.team2;
+				}
+
+				const loser = match.winner ? (match.winner === match.team1 ? match.team2 : match.team1) : null;
+
+				// 1. Same-Bracket Winner Advancement (or clearing stale winner on tie/reset)
+				if (roundIdx + 1 < this.structure[tierValue].length) {
+					if (match.winner) {
+						this.advanceWinner(tierValue, roundIdx, matchIdx);
+					} else {
+						this.clearWinner(tierValue, roundIdx, matchIdx);
+					}
+				}
+
+				// 2. Multi-tier Generalized Drop-Down Progression (Tier N -> Tier N + 1)
+				this.dropLoser(tierValue, roundIdx, matchIdx, match.winner ? loser : null);
+
+				if (isRoot) {
+					this.sweepByes();
+					this.recomputeGrandFinals(Math.max(2, tierValue));
+					this.syncDOM();
+					saveToLocalStorage();
+				}
+			}
+
+			recomputeGrandFinals(fromTier = 2) {
+				for (let tier = fromTier; tier <= this.maxTier; tier++) {
+					const games = this.grandFinals[tier];
+					if (!games) continue;
+
+					// Defender: T1 champion (0L) for Tier 2, or winner of previous tier's Grand Finals
+					let defender = null;
+					if (tier === 2) {
+						const t1Last = this.structure[1]?.[this.structure[1].length - 1]?.[0];
+						if (t1Last?.winner) {
+							const isBye = Boolean(t1Last.team1?.isBye || t1Last.team2?.isBye);
+							defender = {
+								...t1Last.winner,
+								wins: (t1Last.winner.wins || 0) + (isBye ? 0 : 1),
+								losses: 0
+							};
+						}
+					} else {
+						const prevChamp = this.grandFinalsWinner[tier - 1];
+						if (prevChamp) {
+							defender = { ...prevChamp };
+						}
+					}
+
+					// Challenger: champion of this tier (starts with tier - 1 losses)
+					let challenger = null;
+					const tierRounds = this.structure[tier];
+					const tierLast = tierRounds?.[tierRounds.length - 1]?.[0];
+					if (tierLast?.winner) {
+						const isBye = Boolean(tierLast.team1?.isBye || tierLast.team2?.isBye);
+						challenger = {
+							...tierLast.winner,
+							wins: (tierLast.winner.wins || 0) + (isBye ? 0 : 1),
+							losses: tier - 1
+						};
+					}
+
+					let seriesWinner = null;
+					let prevNextTeam1 = defender;
+					let prevNextTeam2 = challenger;
+					let keepGoing = Boolean(defender && challenger);
+
+					for (let g = 0; g < games.length; g++) {
+						const m = games[g];
+						if (keepGoing) {
+							m.active = true;
+							m.team1 = { ...prevNextTeam1 };
+							m.team2 = { ...prevNextTeam2 };
+
+							if (m.score1 === m.score2) {
+								m.isTie = m.score1 > 0;
+								m.winner = null;
+								m.seriesOver = false;
+								keepGoing = false;
+							} else {
+								m.isTie = false;
+								const t1Won = m.score1 > m.score2;
+								m.winner = t1Won ? m.team1 : m.team2;
+
+								prevNextTeam1 = {
+									...m.team1,
+									wins: (m.team1.wins || 0) + (t1Won ? 1 : 0),
+									losses: (m.team1.losses || 0) + (t1Won ? 0 : 1)
+								};
+								prevNextTeam2 = {
+									...m.team2,
+									wins: (m.team2.wins || 0) + (t1Won ? 0 : 1),
+									losses: (m.team2.losses || 0) + (t1Won ? 1 : 0)
+								};
+
+								const loserState = t1Won ? prevNextTeam2 : prevNextTeam1;
+								const winnerState = t1Won ? prevNextTeam1 : prevNextTeam2;
+
+								if (loserState.losses >= tier) {
+									m.seriesOver = true;
+									seriesWinner = { ...winnerState };
+									keepGoing = false;
+								} else {
+									m.seriesOver = false;
+									keepGoing = true;
+								}
+							}
+						} else {
+							m.active = false;
+							m.team1 = null;
+							m.team2 = null;
+							m.winner = null;
+							m.isTie = false;
+							m.seriesOver = false;
+						}
+					}
+
+					this.grandFinalsWinner[tier] = seriesWinner;
+				}
+			}
+
+			updateGrandFinalScore(tier, gameIndex, score1, score2) {
+				const m = this.grandFinals[tier]?.[gameIndex];
+				if (!m || !m.active) return;
+
+				m.score1 = score1;
+				m.score2 = score2;
+
+				this.recomputeGrandFinals(tier);
+				this.renderGrandFinals();
+				saveToLocalStorage();
+			}
+
+			// Returns a compact, sparse state object (only custom names & non-zero scores).
+			exportState() {
+				const names = {};
+				const r0 = this.structure[1]?.[0] || [];
+				r0.forEach(match => {
+					['team1', 'team2'].forEach(slot => {
+						const team = match[slot];
+						if (team && !team.isBye && team.id != null) {
+							const defaultName = `Team ${team.id}`;
+							if (team.name !== defaultName) {
+								names[String(team.id)] = team.name;
+							}
+						}
+					});
+				});
+
+				const scores = {};
+				for (let tier = 1; tier <= this.maxTier; tier++) {
+					(this.structure[tier] || []).forEach(round => {
+						round.forEach(match => {
+							if ((match.score1 || 0) !== 0 || (match.score2 || 0) !== 0) {
+								scores[match.id] = [match.score1 || 0, match.score2 || 0];
+							}
+						});
+					});
+				}
+
+				const gf = {};
+				for (let tier = 2; tier <= this.maxTier; tier++) {
+					(this.grandFinals[tier] || []).forEach(match => {
+						if ((match.score1 || 0) !== 0 || (match.score2 || 0) !== 0) {
+							gf[match.id] = [match.score1 || 0, match.score2 || 0];
+						}
+					});
+				}
+
+				const titleEl = document.getElementById('brackett-title');
+				const title = (titleEl?.value || '').trim();
+
+				const state = {
+					v: 1,
+					n: this.teamCount,
+					s: this.seeded ? 1 : 0,
+					t: this.activeTab,
+					m: this.viewMode
+				};
+				if (title) state.title = title;
+				if (Object.keys(names).length > 0) state.names = names;
+				if (Object.keys(scores).length > 0) state.scores = scores;
+				if (Object.keys(gf).length > 0) state.gf = gf;
+				return state;
+			}
+
+			applyState(state) {
+				if (!state || typeof state !== 'object') return;
+
+				if (state.names) {
+					const r0 = this.structure[1]?.[0] || [];
+					r0.forEach(match => {
+						['team1', 'team2'].forEach(slot => {
+							const team = match[slot];
+							if (team && !team.isBye && team.id != null && state.names[String(team.id)] !== undefined) {
+								team.name = String(state.names[String(team.id)]);
+							}
+						});
+					});
+				}
+
+				this.sweepByes();
+
+				if (state.scores) {
+					for (let tier = 1; tier <= this.maxTier; tier++) {
+						const rounds = this.structure[tier] || [];
+						rounds.forEach((round, rIdx) => {
+							round.forEach((match, mIdx) => {
+								const saved = state.scores[match.id];
+								if (Array.isArray(saved) && saved.length === 2) {
+									const s1 = Math.max(0, parseInt(saved[0], 10) || 0);
+									const s2 = Math.max(0, parseInt(saved[1], 10) || 0);
+									this.updateScore(tier, rIdx, mIdx, s1, s2, false);
+								}
+							});
+						});
+					}
+				}
+
+				this.sweepByes();
+				this.recomputeGrandFinals(2);
+
+				if (state.gf) {
+					for (let tier = 2; tier <= this.maxTier; tier++) {
+						const games = this.grandFinals[tier] || [];
+						games.forEach((m, gIdx) => {
+							const saved = state.gf[m.id];
+							if (Array.isArray(saved) && saved.length === 2) {
+								m.score1 = Math.max(0, parseInt(saved[0], 10) || 0);
+								m.score2 = Math.max(0, parseInt(saved[1], 10) || 0);
+							}
+						});
+					}
+					this.recomputeGrandFinals(2);
+				}
+
+				this.render();
+				this.drawConnectors();
+			}
+
+			dropLoser(tierValue, roundIdx, matchIdx, loser) {
+				const nextTier = tierValue + 1;
+				const mapping = this.dropInMap[tierValue]?.[roundIdx];
+				if (!this.structure[nextTier] || !mapping) return;
+
+				const targetRound = mapping.targetRound;
+				const targetMatches = this.structure[nextTier][targetRound];
+				if (!targetMatches) return;
+
+				let targetMatchIdx;
+				let slot;
+
+				if (mapping.mode === 'pair') {
+					slot = (matchIdx % 2 === 0) ? 'team1' : 'team2';
+					targetMatchIdx = Math.floor(matchIdx / 2);
+				} else {
+					const srcLen = this.structure[tierValue][roundIdx].length;
+					slot = mapping.slot;
+					const idxInChunk = mapping.reverse ? (srcLen - 1 - matchIdx) : matchIdx;
+					targetMatchIdx = Math.min(mapping.offset + idxInChunk, targetMatches.length - 1);
+				}
+
+				const targetMatch = targetMatches[targetMatchIdx];
+				if (!targetMatch) return;
+
+				const newLoserSlot = loser
+					? { ...loser, wins: loser.wins || 0 }
+					: null;
+
+				if (this.hasTeamChanged(targetMatch[slot], newLoserSlot)) {
+					targetMatch[slot] = newLoserSlot;
+					this.updateScore(nextTier, targetRound, targetMatchIdx, targetMatch.score1, targetMatch.score2, false);
+				}
+			}
+
+			isRoundAllByeMatches(round) {
+				if (!round || round.length === 0) return false;
+				return round.every(m => Boolean(m.team1?.isBye || m.team2?.isBye));
+			}
+
+			getFirstVisibleRound(tierValue) {
+				if (tierValue <= 1) return 0;
+				const rounds = this.structure[tierValue] || [];
+				let first = 0;
+				while (first < rounds.length - 1 && this.isRoundAllByeMatches(rounds[first])) {
+					first++;
+				}
+				return first;
+			}
+
+			hasTeamChanged(prev, next) {
+				if (prev === next) return false;
+				if (!prev || !next) return true;
+				return prev.id !== next.id ||
+					(prev.wins || 0) !== (next.wins || 0) ||
+					Boolean(prev.isBye) !== Boolean(next.isBye) ||
+					prev.name !== next.name;
+			}
+
+			sweepByes() {
+				// Primary Bracket Byes
+				for (let r = 0; r < this.structure[1].length - 1; r++) {
+					this.structure[1][r].forEach((match, mIdx) => {
+						if (match.winner) {
+							const nextMatch = this.structure[1][r + 1][Math.floor(mIdx / 2)];
+							const slot = mIdx % 2 === 0 ? 'team1' : 'team2';
+							const isByeMatch = Boolean(match.team1?.isBye || match.team2?.isBye);
+							const advancingWinner = {
+								...match.winner,
+								wins: (match.winner.wins || 0) + (isByeMatch ? 0 : 1)
+							};
+							if (nextMatch && this.hasTeamChanged(nextMatch[slot], advancingWinner)) {
+								nextMatch[slot] = advancingWinner;
+							}
+						}
+
+						if (r === 0 && this.structure[2][0] && match.winner) {
+							const loser = match.winner === match.team1 ? match.team2 : match.team1;
+							if (loser) {
+								const targetMatchIdx = Math.floor(mIdx / 2);
+								const targetMatch = this.structure[2][0][targetMatchIdx];
+								const slot = mIdx % 2 === 0 ? 'team1' : 'team2';
+								const droppedLoser = { ...loser, wins: loser.wins || 0 };
+								if (targetMatch && this.hasTeamChanged(targetMatch[slot], droppedLoser)) {
+									targetMatch[slot] = droppedLoser;
+								}
+							}
+						}
+					});
+				}
+
+				// Lower Tier Byes (Tier 2..maxTier)
+				for (let tier = 2; tier <= this.maxTier; tier++) {
+					(this.structure[tier] || []).forEach((round, rIdx) => {
+						round.forEach((m, mIdx) => {
+							if (m.team1 && m.team2 && !m.winner) {
+								if (m.team2.isBye) {
+									m.winner = m.team1;
+									this.advanceWinner(tier, rIdx, mIdx);
+									this.dropLoser(tier, rIdx, mIdx, m.team2);
+								} else if (m.team1.isBye) {
+									m.winner = m.team2;
+									this.advanceWinner(tier, rIdx, mIdx);
+									this.dropLoser(tier, rIdx, mIdx, m.team1);
+								}
+							}
+						});
+					});
+				}
+			}
+
+			clearWinner(tierValue, roundIdx, matchIdx) {
+				const bracket = this.structure[tierValue];
+				if (roundIdx + 1 >= bracket.length) return;
+
+				const nextRType = this.getRoundType(tierValue, roundIdx + 1);
+				let nextMatchIdx = matchIdx;
+				let slot = 'team1';
+
+				if (nextRType === 'NORM') {
+					nextMatchIdx = Math.floor(matchIdx / 2);
+					slot = (matchIdx % 2 === 0) ? 'team1' : 'team2';
+				} else if (nextRType === 'DROPIN') {
+					nextMatchIdx = Math.min(matchIdx, bracket[roundIdx + 1].length - 1);
+					slot = 'team1';
+				}
+
+				const targetMatch = bracket[roundIdx + 1]?.[nextMatchIdx];
+				if (targetMatch && targetMatch[slot] !== null) {
+					targetMatch[slot] = null;
+					this.updateScore(tierValue, roundIdx + 1, nextMatchIdx, targetMatch.score1, targetMatch.score2, false);
+				}
+			}
+
+			advanceWinner(tierValue, roundIdx, matchIdx) {
+				const bracket = this.structure[tierValue];
+				if (roundIdx + 1 >= bracket.length) return;
+				const match = bracket[roundIdx][matchIdx];
+				if (!match || !match.winner) return;
+
+				const nextRType = this.getRoundType(tierValue, roundIdx + 1);
+				let nextMatchIdx = matchIdx;
+				let slot = 'team1';
+
+				if (nextRType === 'NORM') {
+					nextMatchIdx = Math.floor(matchIdx / 2);
+					slot = (matchIdx % 2 === 0) ? 'team1' : 'team2';
+				} else if (nextRType === 'DROPIN') {
+					nextMatchIdx = Math.min(matchIdx, bracket[roundIdx + 1].length - 1);
+					slot = 'team1';
+				}
+
+				const targetMatch = bracket[roundIdx + 1]?.[nextMatchIdx];
+
+				if (targetMatch) {
+					const isByeMatch = Boolean(match.team1?.isBye || match.team2?.isBye);
+					const advancingWinner = {
+						...match.winner,
+						wins: (match.winner.wins || 0) + (isByeMatch ? 0 : 1)
+					};
+
+					if (this.hasTeamChanged(targetMatch[slot], advancingWinner)) {
+						targetMatch[slot] = advancingWinner;
+
+						const opponentSlot = slot === 'team1' ? 'team2' : 'team1';
+						if (targetMatch[opponentSlot]?.isBye) {
+							targetMatch.winner = advancingWinner;
+							this.advanceWinner(tierValue, roundIdx + 1, nextMatchIdx);
+						} else {
+							this.updateScore(tierValue, roundIdx + 1, nextMatchIdx, targetMatch.score1, targetMatch.score2, false);
+						}
+					}
+				}
+			}
+
+			renderTeamSlot(team, isFirstRound, tierValue, roundIdx, matchIdx, slot) {
+				if (!team) return `<span>TBD</span>`;
+				if (team.isBye) return `<span style="color:#aaa;">BYE</span>`;
+
+				const safeName = this.escapeHTML(team.name);
+				const seedDisplay = team.seed ? `<span class="seed">[#${team.seed}]</span>` : '';
+				const winBadge = (tierValue !== 1 || !isFirstRound)
+					? `<span class="status-badge">${team.wins || 0}W</span>`
+					: '';
+
+				if (isFirstRound && tierValue === 1) {
+					return `
+						<div style="display:flex; align-items:center;">
+							${seedDisplay}
+							<input type="text" value="${safeName}" data-rename="true" data-r="${roundIdx}" data-m="${matchIdx}" data-s="${slot}">
+						</div>
+					`;
+				}
+
+				return `
+					<div style="display:flex; align-items:center;">
+						${seedDisplay}
+						<span class="name-label">${safeName}</span>
+						${winBadge}
+					</div>
+				`;
+			}
+
+			renderMatchHTML(match, rIdx, mIdx, tierValue, isFinal = false) {
+				const isFirstRound = (rIdx === 0);
+				const matchHasBye = Boolean(match.team1?.isBye || match.team2?.isBye);
+
+				return `
+					<div class="bracket-match ${match.isTie ? 'is-tied' : ''} ${isFinal ? 'is-final' : ''}" data-id="${match.id}">
+						<div class="team ${match.winner && match.winner === match.team1 ? 'winner' : ''}">
+							<div class="team-display">${this.renderTeamSlot(match.team1, isFirstRound, tierValue, rIdx, mIdx, 'team1')}</div>
+							<input type="number" min="0" value="${match.score1}" data-tier="${tierValue}" data-r="${rIdx}" data-m="${mIdx}" data-t="1" ${matchHasBye || !match.team1 ? 'disabled' : ''}>
+						</div>
+						<div class="team ${match.winner && match.winner === match.team2 ? 'winner' : ''}">
+							<div class="team-display">${this.renderTeamSlot(match.team2, isFirstRound, tierValue, rIdx, mIdx, 'team2')}</div>
+							<input type="number" min="0" value="${match.score2}" data-tier="${tierValue}" data-r="${rIdx}" data-m="${mIdx}" data-t="2" ${matchHasBye || !match.team2 ? 'disabled' : ''}>
+						</div>
+					</div>
+				`;
+			}
+
+			getTierLabel(tier) {
+				const labels = {
+					1: 'Primary Bracket (Tier 1)',
+					2: 'Secondary Bracket (Tier 2)',
+					3: 'Triple Bracket (Tier 3)',
+					4: 'Quadruple Bracket (Tier 4)',
+					5: 'Quintuple Bracket (Tier 5)'
+				};
+				return labels[tier] || `Tier ${tier} Bracket`;
+			}
+
+			getVisibleTiers() {
+				if (this.viewMode === 'cumulative') {
+					return Array.from({ length: this.activeTab }, (_, i) => i + 1);
+				}
+				return [this.activeTab];
+			}
+
+			buildTierContentEl(tierValue) {
+				const rounds = this.structure[tierValue] || [];
+				const totalRounds = rounds.length;
+				const firstVisibleRound = this.getFirstVisibleRound(tierValue);
+
+				const wrapSkewed = (parts, skew) => {
+					if (!skew || parts.length < 2) return parts.join('');
+					const half = parts.length / 2;
+					return parts.map((html, idx) => {
+						const isTop = idx < half;
+						const topGrow = isTop ? 3 : 1;
+						const botGrow = isTop ? 1 : 3;
+						return `<div class="round-spacer" style="flex:${topGrow} 1 0;"></div>${html}<div class="round-spacer" style="flex:${botGrow} 1 0;"></div>`;
+					}).join('');
+				};
+
+				// Tier 3+ use a single-side left-to-right layout to avoid cross-bracket connectors.
+				if (tierValue >= 3) {
+					const singleContainer = document.createElement('div');
+					singleContainer.className = 'single-bracket';
+
+					rounds.forEach((round, rIdx) => {
+						if (rIdx < firstVisibleRound) return;
+						const colEl = document.createElement('div');
+						colEl.className = 'round-column';
+
+						const headerEl = document.createElement('div');
+						headerEl.className = 'round-header';
+						headerEl.textContent = this.getRoundLabel(tierValue, rIdx, totalRounds);
+						colEl.appendChild(headerEl);
+
+						const roundEl = document.createElement('div');
+						roundEl.className = 'bracket-round';
+						const isFinalRound = (rIdx === totalRounds - 1);
+						const parts = round.map((match, mIdx) => this.renderMatchHTML(match, rIdx, mIdx, tierValue, isFinalRound));
+						const shouldSkew = rIdx > firstVisibleRound;
+						roundEl.style.justifyContent = (shouldSkew && parts.length >= 2) ? 'flex-start' : 'space-around';
+						roundEl.innerHTML = wrapSkewed(parts, shouldSkew);
+						colEl.appendChild(roundEl);
+						singleContainer.appendChild(colEl);
+					});
+
+					return singleContainer;
+				}
+
+				const spiderContainer = document.createElement('div');
+				spiderContainer.className = 'spider-bracket';
+
+				const leftSide = document.createElement('div');
+				leftSide.className = 'bracket-side left';
+
+				const rightSide = document.createElement('div');
+				rightSide.className = 'bracket-side right';
+
+				const finalsCol = document.createElement('div');
+				finalsCol.className = 'finals-column';
+
+				const centerStartRound = this.getCenterStartRound(rounds);
+				const finalsParts = [];
+
+				rounds.forEach((round, rIdx) => {
+					if (rIdx < firstVisibleRound) return;
+					const label = this.getRoundLabel(tierValue, rIdx, totalRounds);
+
+					if (rIdx >= centerStartRound) {
+						const isFinalRound = (rIdx === totalRounds - 1);
+						finalsParts.push(`<div class="round-header">${label}</div>`);
+						round.forEach((match, mIdx) => {
+							finalsParts.push(this.renderMatchHTML(match, rIdx, mIdx, tierValue, isFinalRound));
+						});
+					} else {
+						const leftParts = [];
+						const rightParts = [];
+						const halfMatches = Math.ceil(round.length / 2);
+
+						round.forEach((match, mIdx) => {
+							const html = this.renderMatchHTML(match, rIdx, mIdx, tierValue, false);
+							if (mIdx < halfMatches) {
+								leftParts.push(html);
+							} else {
+								rightParts.push(html);
+							}
+						});
+
+						const shouldSkew = rIdx > firstVisibleRound;
+						const leftColEl = document.createElement('div');
+						leftColEl.className = 'round-column';
+						leftColEl.innerHTML = `<div class="round-header">${label}</div><div class="bracket-round" style="flex:1; justify-content:${shouldSkew && leftParts.length >= 2 ? 'flex-start' : 'space-around'};">${wrapSkewed(leftParts, shouldSkew)}</div>`;
+						leftSide.appendChild(leftColEl);
+
+						if (rightParts.length > 0) {
+							const rightColEl = document.createElement('div');
+							rightColEl.className = 'round-column';
+							rightColEl.innerHTML = `<div class="round-header">${label}</div><div class="bracket-round" style="flex:1; justify-content:${shouldSkew && rightParts.length >= 2 ? 'flex-start' : 'space-around'};">${wrapSkewed(rightParts, shouldSkew)}</div>`;
+							rightSide.appendChild(rightColEl);
+						}
+					}
+				});
+
+				finalsCol.innerHTML = finalsParts.join('');
+				spiderContainer.appendChild(leftSide);
+				spiderContainer.appendChild(finalsCol);
+				spiderContainer.appendChild(rightSide);
+				return spiderContainer;
+			}
+
+			render() {
+				this.container.innerHTML = '';
+
+				if (this.viewMode === 'cumulative') {
+					this.container.classList.add('cumulative-host');
+					if (this.gfContainer) this.gfContainer.innerHTML = '';
+
+					const visibleTiers = this.getVisibleTiers();
+					visibleTiers.forEach(tierValue => {
+						const section = document.createElement('div');
+						section.className = 'tier-section';
+
+						const titleEl = document.createElement('h4');
+						titleEl.className = 'tier-section-title';
+						titleEl.textContent = this.getTierLabel(tierValue);
+						section.appendChild(titleEl);
+
+						if (tierValue >= 2) {
+							const gfSlot = document.createElement('div');
+							gfSlot.setAttribute('data-gf-tier-block', String(tierValue));
+							section.appendChild(gfSlot);
+						}
+
+						const bracketBox = document.createElement('div');
+						bracketBox.className = 'bracket-container';
+						bracketBox.setAttribute('data-tier-container', String(tierValue));
+						bracketBox.innerHTML = '<svg class="bracket-svg-layer"></svg>';
+						bracketBox.appendChild(this.buildTierContentEl(tierValue));
+						section.appendChild(bracketBox);
+
+						this.container.appendChild(section);
+					});
+
+					this.renderGrandFinals();
+					this.updateStickyOffset();
+					this.bindEvents();
+					return;
+				}
+
+				this.container.classList.remove('cumulative-host');
+				this.container.setAttribute('data-tier-container', String(this.activeTab));
+				this.container.innerHTML = '<svg class="bracket-svg-layer"></svg>';
+				this.container.appendChild(this.buildTierContentEl(this.activeTab));
+				this.renderGrandFinals();
+				this.updateStickyOffset();
+				this.bindEvents();
+			}
+
+			renderGrandFinalsForTier(tierValue, targetEl) {
+				if (!targetEl) return;
+
+				if (tierValue < 2) {
+					targetEl.innerHTML = '';
+					return;
+				}
+
+				const games = this.grandFinals[tierValue] || [];
+				const seriesWinner = this.grandFinalsWinner[tierValue];
+				const titleText = tierValue === 2
+					? 'Grand Finals — F1 vs F2 (Elimination at 2 Losses)'
+					: `Grand Finals — F${tierValue - 1} GF Winner vs F${tierValue} (Elimination at ${tierValue} Losses)`;
+
+				const gamesHTML = games.map((m, gIdx) => {
+					const label = gIdx === 0 ? 'Game 1' : `Game ${gIdx + 1} (Reset)`;
+					const isInactive = !m.active;
+					let note = '';
+					if (isInactive) {
+						note = seriesWinner
+							? 'Not Needed'
+							: (gIdx === 0 ? 'Awaiting Champions' : 'Conditional Reset');
+					}
+
+					const renderGFTeam = (team) => {
+						if (!team) return `<span>TBD</span>`;
+						const safeName = this.escapeHTML(team.name);
+						const seed = team.seed ? `<span class="seed">[#${team.seed}]</span>` : '';
+						return `<div style="display:flex; align-items:center;">${seed}<span class="name-label">${safeName}</span><span class="status-badge">${team.wins || 0}W-${team.losses || 0}L</span></div>`;
+					};
+
+					return `
+						<div class="gf-game-col">
+							<div class="round-header">${label}</div>
+							<div class="bracket-match ${m.isTie ? 'is-tied' : ''} ${m.seriesOver ? 'is-final' : ''} ${isInactive ? 'gf-inactive' : ''}" data-gf-id="${m.id}">
+								<div class="team ${m.winner && m.winner === m.team1 ? 'winner' : ''}">
+									<div class="team-display">${renderGFTeam(m.team1)}</div>
+									<input type="number" min="0" value="${m.score1}" data-gf-tier="${tierValue}" data-gf-g="${gIdx}" data-t="1" ${isInactive ? 'disabled' : ''}>
+								</div>
+								<div class="team ${m.winner && m.winner === m.team2 ? 'winner' : ''}">
+									<div class="team-display">${renderGFTeam(m.team2)}</div>
+									<input type="number" min="0" value="${m.score2}" data-gf-tier="${tierValue}" data-gf-g="${gIdx}" data-t="2" ${isInactive ? 'disabled' : ''}>
+								</div>
+							</div>
+							${note ? `<div class="gf-note">${note}</div>` : ''}
+						</div>
+					`;
+				}).join('');
+
+				const bannerHTML = seriesWinner
+					? `<div class="gf-champion-banner">Champion: ${this.escapeHTML(seriesWinner.name)} (${seriesWinner.wins || 0}W-${seriesWinner.losses || 0}L)</div>`
+					: '';
+
+				targetEl.innerHTML = `
+					<div class="grand-finals-section">
+						<div class="grand-finals-header">
+							<h4>${titleText}</h4>
+						</div>
+						<div class="grand-finals-games">${gamesHTML}</div>
+						${bannerHTML}
+					</div>
+				`;
+
+				targetEl.querySelectorAll('input[type="number"][data-gf-tier]').forEach(input => {
+					input.addEventListener('input', (e) => {
+						const parsed = parseInt(e.target.value, 10);
+						if (!isNaN(parsed) && parsed < 0) e.target.value = '0';
+						const { gfTier, gfG } = e.target.dataset;
+						const matchEl = e.target.closest('.bracket-match');
+						const inputs = matchEl.querySelectorAll('input[type="number"]');
+						const val1 = Math.max(0, parseInt(inputs[0].value, 10) || 0);
+						const val2 = Math.max(0, parseInt(inputs[1].value, 10) || 0);
+						this.updateGrandFinalScore(parseInt(gfTier, 10), parseInt(gfG, 10), val1, val2);
+						// Restore focus on the edited input after refreshing Grand Finals
+						const updatedEl = document.querySelector(
+							`input[data-gf-tier="${gfTier}"][data-gf-g="${gfG}"][data-t="${e.target.dataset.t}"]`
+						);
+						if (updatedEl) {
+							updatedEl.focus();
+						}
+					});
+				});
+			}
+
+			renderGrandFinals() {
+				if (this.viewMode === 'cumulative') {
+					if (this.gfContainer) this.gfContainer.innerHTML = '';
+					this.getVisibleTiers().forEach(tierValue => {
+						if (tierValue >= 2) {
+							const slot = this.container.querySelector(`[data-gf-tier-block="${tierValue}"]`);
+							this.renderGrandFinalsForTier(tierValue, slot);
+						}
+					});
+					this.updateStickyOffset();
+					return;
+				}
+				this.renderGrandFinalsForTier(this.activeTab, this.gfContainer);
+				this.updateStickyOffset();
+			}
+
+			syncDOM() {
+				const visibleTiers = this.getVisibleTiers();
+
+				visibleTiers.forEach(tierValue => {
+					const rounds = this.structure[tierValue] || [];
+					rounds.forEach((round, rIdx) => {
+						const isFirstRound = (rIdx === 0);
+						round.forEach((match, mIdx) => {
+							const matchEl = this.container.querySelector(`[data-id="${match.id}"]`);
+							if (!matchEl) return;
+
+							matchEl.classList.toggle('is-tied', Boolean(match.isTie));
+
+							const matchHasBye = Boolean(match.team1?.isBye || match.team2?.isBye);
+							const teamRows = matchEl.querySelectorAll('.team');
+
+							['team1', 'team2'].forEach((slot, idx) => {
+								const row = teamRows[idx];
+								if (!row) return;
+
+								const team = match[slot];
+								const isWinner = Boolean(match.winner && match.winner === team);
+								row.classList.toggle('winner', isWinner);
+
+								if (!(isFirstRound && tierValue === 1)) {
+									const displayEl = row.querySelector('.team-display');
+									if (displayEl) {
+										displayEl.innerHTML = this.renderTeamSlot(team, isFirstRound, tierValue, rIdx, mIdx, slot);
+									}
+								}
+
+								const scoreInput = row.querySelector('input[type="number"]');
+								if (scoreInput) {
+									scoreInput.disabled = matchHasBye || !team;
+									const targetVal = String(idx === 0 ? match.score1 : match.score2);
+									if (document.activeElement !== scoreInput && scoreInput.value !== targetVal) {
+										scoreInput.value = targetVal;
+									}
+								}
+							});
+						});
+					});
+				});
+
+				this.renderGrandFinals();
+				this.drawConnectors();
+			}
+
+			bindEvents() {
+				this.container.querySelectorAll('input[type="number"]').forEach(input => {
+					input.addEventListener('input', (e) => {
+						const parsed = parseInt(e.target.value, 10);
+						if (!isNaN(parsed) && parsed < 0) {
+							e.target.value = '0';
+						}
+						const { tier, r, m } = e.target.dataset;
+						const matchEl = e.target.closest('.bracket-match');
+						const inputs = matchEl.querySelectorAll('input[type="number"]');
+						const val1 = Math.max(0, parseInt(inputs[0].value, 10) || 0);
+						const val2 = Math.max(0, parseInt(inputs[1].value, 10) || 0);
+						this.updateScore(parseInt(tier), parseInt(r), parseInt(m), val1, val2);
+					});
+				});
+
+				this.container.querySelectorAll('input[type="text"][data-rename="true"]').forEach(input => {
+					input.addEventListener('change', (e) => {
+						const { r, m, s } = e.target.dataset;
+						this.renameTeam(parseInt(r), parseInt(m), s, e.target.value);
+					});
+				});
+			}
+
+			drawConnectorsForTier(tierValue, hostEl) {
+				if (!hostEl) return;
+				const svg = hostEl.querySelector('.bracket-svg-layer');
+				if (!svg) return;
+				svg.innerHTML = '';
+
+				svg.style.width = `${hostEl.scrollWidth}px`;
+				svg.style.height = `${hostEl.scrollHeight}px`;
+
+				const rounds = this.structure[tierValue] || [];
+				const centerStartRound = this.getCenterStartRound(rounds);
+				const firstVisibleRound = this.getFirstVisibleRound(tierValue);
+
+				for (let r = firstVisibleRound; r < rounds.length - 1; r++) {
+					const nextRType = this.getRoundType(tierValue, r + 1);
+
+					for (let m = 0; m < rounds[r].length; m++) {
+						let nextMatchIdx;
+						if (nextRType === 'DROPIN') {
+							nextMatchIdx = Math.min(m, rounds[r + 1].length - 1);
+						} else {
+							nextMatchIdx = Math.floor(m / 2);
+						}
+
+						const currentEl = hostEl.querySelector(`[data-id="${rounds[r][m].id}"]`);
+						const nextEl = hostEl.querySelector(`[data-id="${rounds[r + 1]?.[nextMatchIdx]?.id}"]`);
+
+						if (!currentEl || !nextEl) continue;
+
+						const cRect = currentEl.getBoundingClientRect();
+						const nRect = nextEl.getBoundingClientRect();
+						const pRect = hostEl.getBoundingClientRect();
+
+						const scrollLeft = hostEl.scrollLeft;
+						const scrollTop = hostEl.scrollTop;
+
+						const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+						path.setAttribute('class', 'bracket-line');
+
+						// Single-side left-to-right layout for Tier 3+
+						if (tierValue >= 3) {
+							const startX = cRect.right - pRect.left + scrollLeft;
+							const startY = cRect.top + cRect.height / 2 - pRect.top + scrollTop;
+							const endX = nRect.left - pRect.left + scrollLeft;
+							const endY = nRect.top + nRect.height / 2 - pRect.top + scrollTop;
+
+							const midX = startX + (endX - startX) / 2;
+							path.setAttribute('d', `M ${startX} ${startY} H ${midX} V ${endY} H ${endX}`);
+						} else if (r >= centerStartRound && (r + 1) >= centerStartRound) {
+							// Vertically stacked single-match rounds in the center column
+							const startX = cRect.left + cRect.width / 2 - pRect.left + scrollLeft;
+							const startY = cRect.bottom - pRect.top + scrollTop;
+							const endX = nRect.left + nRect.width / 2 - pRect.left + scrollLeft;
+							const endY = nRect.top - pRect.top + scrollTop;
+							path.setAttribute('d', `M ${startX} ${startY} L ${endX} ${endY}`);
+						} else {
+							const isLeftHalf = m < Math.ceil(rounds[r].length / 2);
+
+							const startX = isLeftHalf ? cRect.right - pRect.left + scrollLeft : cRect.left - pRect.left + scrollLeft;
+							const startY = cRect.top + cRect.height / 2 - pRect.top + scrollTop;
+							const endX = isLeftHalf ? nRect.left - pRect.left + scrollLeft : nRect.right - pRect.left + scrollLeft;
+							const endY = nRect.top + nRect.height / 2 - pRect.top + scrollTop;
+
+							const midX = startX + (endX - startX) / 2;
+							path.setAttribute('d', `M ${startX} ${startY} H ${midX} V ${endY} H ${endX}`);
+						}
+
+						svg.appendChild(path);
+					}
+				}
+			}
+
+			drawConnectors() {
+				if (this.viewMode === 'cumulative') {
+					this.getVisibleTiers().forEach(tierValue => {
+						const hostEl = this.container.querySelector(`[data-tier-container="${tierValue}"]`);
+						this.drawConnectorsForTier(tierValue, hostEl);
+					});
+					return;
+				}
+				this.drawConnectorsForTier(this.activeTab, this.container);
+			}
+		}
+
+		let activeBracket = null;
+		const STORAGE_KEY = 'modular_bracket_state_v1';
+
+		function setSaveStatus(msg) {
+			const el = document.getElementById('save-status');
+			if (el) el.textContent = msg;
+		}
+
+		function saveToLocalStorage() {
+			if (!activeBracket) return;
+			try {
+				const state = activeBracket.exportState();
+				localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+				setSaveStatus('Auto-saved locally');
+			} catch (err) {
+				// Ignore storage quota or private-mode errors
+			}
+		}
+
+		function uint8ToBase64Url(bytes) {
+			let binary = '';
+			for (let i = 0; i < bytes.length; i++) {
+				binary += String.fromCharCode(bytes[i]);
+			}
+			return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+		}
+
+		function base64UrlToUint8(str) {
+			const padded = str.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(str.length / 4) * 4, '=');
+			const binary = atob(padded);
+			const bytes = new Uint8Array(binary.length);
+			for (let i = 0; i < binary.length; i++) {
+				bytes[i] = binary.charCodeAt(i);
+			}
+			return bytes;
+		}
+
+		async function encodeStateToHash(state) {
+			const jsonBytes = new TextEncoder().encode(JSON.stringify(state));
+			if (typeof CompressionStream !== 'undefined') {
+				const cs = new CompressionStream('deflate-raw');
+				const writer = cs.writable.getWriter();
+				writer.write(jsonBytes);
+				writer.close();
+				const compressed = new Uint8Array(await new Response(cs.readable).arrayBuffer());
+				return 'z:' + uint8ToBase64Url(compressed);
+			}
+			return 'raw:' + uint8ToBase64Url(jsonBytes);
+		}
+
+		async function decodeStateFromHash(hashVal) {
+			if (hashVal.startsWith('z:') && typeof DecompressionStream !== 'undefined') {
+				const compressed = base64UrlToUint8(hashVal.slice(2));
+				const ds = new DecompressionStream('deflate-raw');
+				const writer = ds.writable.getWriter();
+				writer.write(compressed);
+				writer.close();
+				const decompressed = await new Response(ds.readable).text();
+				return JSON.parse(decompressed);
+			}
+			if (hashVal.startsWith('raw:')) {
+				const rawBytes = base64UrlToUint8(hashVal.slice(4));
+				return JSON.parse(new TextDecoder().decode(rawBytes));
+			}
+			return null;
+		}
+
+		async function copyShareLink() {
+			if (!activeBracket) return;
+			try {
+				const state = activeBracket.exportState();
+				const encoded = await encodeStateToHash(state);
+				const baseUrl = window.location.href.split('#')[0];
+				const shareUrl = `${baseUrl}#data=${encoded}`;
+				window.history.replaceState(null, '', `#data=${encoded}`);
+
+				if (navigator.clipboard && navigator.clipboard.writeText) {
+					await navigator.clipboard.writeText(shareUrl);
+					setSaveStatus(`Share link copied (${shareUrl.length} chars)`);
+				} else {
+					window.prompt('Copy this shareable link:', shareUrl);
+					setSaveStatus(`Share link ready (${shareUrl.length} chars)`);
+				}
+			} catch (err) {
+				setSaveStatus('Could not generate link — use Export JSON');
+			}
+		}
+
+		function sanitizeFilename(title, fallback) {
+			const cleaned = (title || '')
+				.replace(/[<>:"/\\|?*\x00-\x1F]/g, '')
+				.replace(/\s+/g, ' ')
+				.trim();
+			return cleaned || fallback;
+		}
+
+		function exportBracketJSON() {
+			if (!activeBracket) return;
+			const state = activeBracket.exportState();
+			const baseName = sanitizeFilename(state.title, `bracket-${state.n}-teams`);
+			const filename = `${baseName}.json`;
+			const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement('a');
+			a.href = url;
+			a.download = filename;
+			document.body.appendChild(a);
+			a.click();
+			document.body.removeChild(a);
+			URL.revokeObjectURL(url);
+			setSaveStatus(`Exported ${filename}`);
+		}
+
+		function changeViewMode(mode) {
+			if (!activeBracket) return;
+			activeBracket.viewMode = mode === 'cumulative' ? 'cumulative' : 'single';
+			activeBracket.render();
+			activeBracket.drawConnectors();
+			saveToLocalStorage();
+		}
+
+		function importBracketJSON(event) {
+			const file = event.target.files?.[0];
+			if (!file) return;
+			const reader = new FileReader();
+			reader.onload = (e) => {
+				try {
+					const state = JSON.parse(e.target.result);
+					loadStateIntoBracket(state, `Loaded from ${file.name}`);
+					saveToLocalStorage();
+				} catch (err) {
+					setSaveStatus('Invalid JSON file');
+				}
+				event.target.value = '';
+			};
+			reader.readAsText(file);
+		}
+
+		function loadStateIntoBracket(state, statusMsg) {
+			const count = Math.max(2, Math.min(128, parseInt(state.n, 10) || 32));
+			const seeded = state.s !== 0;
+			const tab = Math.max(1, Math.min(5, parseInt(state.t, 10) || 1));
+			const viewMode = state.m === 'cumulative' ? 'cumulative' : 'single';
+
+			document.getElementById('team-count').value = count;
+			document.getElementById('seeded-check').checked = seeded;
+			const viewModeEl = document.getElementById('view-mode');
+			if (viewModeEl) viewModeEl.value = viewMode;
+			const titleEl = document.getElementById('brackett-title');
+			if (titleEl) titleEl.value = typeof state.title === 'string' ? state.title : '';
+
+			if (activeBracket) {
+				activeBracket.destroy();
+			}
+
+			activeBracket = new ModularTournamentBracket('bracket', {
+				teamCount: count,
+				seeded,
+				activeTab: tab,
+				viewMode
+			});
+			activeBracket.applyState(state);
+
+			document.querySelectorAll('.tab-button').forEach((btn, idx) => {
+				btn.classList.toggle('active', idx === tab - 1);
+			});
+
+			if (statusMsg) setSaveStatus(statusMsg);
+		}
+
+		function switchTab(tierValue, event) {
+			if (!activeBracket) return;
+			activeBracket.activeTab = parseInt(tierValue, 10);
+
+			document.querySelectorAll('.tab-button').forEach(btn => btn.classList.remove('active'));
+			if (event && event.target) {
+				event.target.classList.add('active');
+			}
+
+			activeBracket.render();
+			activeBracket.drawConnectors();
+			saveToLocalStorage();
+		}
+
+		function generateNewBracket(skipSave = false) {
+			const count = Math.max(2, Math.min(128, parseInt(document.getElementById('team-count').value, 10) || 2));
+			const prevTab = activeBracket ? activeBracket.activeTab : 1;
+			const viewModeEl = document.getElementById('view-mode');
+			const viewMode = viewModeEl ? viewModeEl.value : (activeBracket ? activeBracket.viewMode : 'single');
+
+			if (activeBracket) {
+				activeBracket.destroy();
+			}
+
+			activeBracket = new ModularTournamentBracket('bracket', {
+				teamCount: count,
+				seeded: document.getElementById('seeded-check').checked,
+				activeTab: prevTab,
+				viewMode
+			});
+
+			document.querySelectorAll('.tab-button').forEach((btn, idx) => {
+				btn.classList.toggle('active', idx === prevTab - 1);
+			});
+
+			if (!skipSave) {
+				if (window.location.hash.startsWith('#data=')) {
+					window.history.replaceState(null, '', window.location.pathname + window.location.search);
+				}
+				saveToLocalStorage();
+			}
+		}
+
+		const bracketTitleInput = document.getElementById('brackett-title');
+		if (bracketTitleInput) {
+			bracketTitleInput.addEventListener('input', () => saveToLocalStorage());
+		}
+
+		async function bootstrapBracket() {
+			// 1. Highest priority: pre-load from URL hash (#data=...)
+			const hash = window.location.hash || '';
+			if (hash.startsWith('#data=')) {
+				try {
+					const state = await decodeStateFromHash(hash.slice('#data='.length));
+					if (state) {
+						loadStateIntoBracket(state, 'Pre-loaded from share link');
+						return;
+					}
+				} catch (err) {
+					setSaveStatus('Could not decode share link');
+				}
+			}
+
+			// 2. Fallback: restore last auto-saved session from localStorage
+			try {
+				const raw = localStorage.getItem(STORAGE_KEY);
+				if (raw) {
+					const state = JSON.parse(raw);
+					loadStateIntoBracket(state, 'Restored from local save');
+					return;
+				}
+			} catch (err) {
+				// Ignore corrupt or unavailable localStorage
+			}
+
+			// 3. Default fresh bracket
+			generateNewBracket(true);
+		}
+
+		bootstrapBracket();
+	</script>
+</body>
+</html>
